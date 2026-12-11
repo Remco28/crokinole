@@ -87,6 +87,3 @@ export function readSync(v: unknown): Sync | null {
   if (![0, 30, 60].includes(v.clock as number)) return null;
   return { seq: v.seq, seats: [...v.seats] as string[], match: v.match, remaining: v.remaining as number | null, clock: v.clock as number };
 }
-
-export interface Hello { host: boolean }
-export const readHello = (v: unknown): Hello | null => record(v) && typeof v.host === 'boolean' ? { host: v.host } : null;

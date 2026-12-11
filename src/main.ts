@@ -211,6 +211,9 @@ let tableCode: string | null = null, tableHost = false, table: OnlineTable | nul
 let seats: string[] | null = null, stamp: Stamp = ZERO_STAMP, tableMembers: string[] = [], tableProblem = '';
 // A remote shot slides here too; its result arrives from the shooter's device.
 let remoteShot = false, awaitingResult = false, pendingResult: { sync: Sync; from: string; at: number } | null = null;
+// A launch can arrive while this device still shows the previous result (its
+// tubes may animate a 20 the shooter's device skipped); it plays at the turn.
+let pendingLaunch: { launch: Launch; from: string } | null = null;
 const RESULT_WAIT_MS = 5000;
 const online = () => tableCode !== null;
 const isMine = (p: number) => !!table && seats?.[p] === table.self;
@@ -328,6 +331,7 @@ function pass(message = '', restoreClock = false) {
     : myTurn() ? 'Tap the shooting line to move your disc. Drag elsewhere to look around; flick through your disc to shoot.'
     : `Waiting for ${names[player]} to shoot. Drag to look around.`;
   next.hidden = true; scene.highlightDisc(staged.id); hud(); save();
+  if (pendingLaunch) { const held = pendingLaunch; pendingLaunch = null; receiveLaunch(held.launch, held.from); }
 }
 function start() {
   if (online()) { startOnline(); return; }
@@ -625,6 +629,7 @@ function releaseFlick() {
 }
 // Another device's shot: slide it here as it was launched there.
 function receiveLaunch(message: Launch, from: string) {
+  if (phase === 'review' && isNewer({ seq: message.seq, from }, stamp)) { pendingLaunch = { launch: message, from }; return; }
   if (phase !== 'pass' || !staged || staged.id !== message.discId || seats?.[player] !== from) return;
   const incoming = { seq: message.seq, from };
   if (!isNewer(incoming, stamp)) return;
@@ -931,8 +936,7 @@ function applySync(sync: Sync, from: string) {
   // Winner screen dismissal is this device's own choice.
   data.winnerDismissed = phase === 'won' && data.phase === 'won' ? winnerDismissed : false;
   cancel(); cancelOrbit(); placementPointer = null; touches.clear(); pinching = false; pinchDistance = 0;
-  dropStarted = null; awaitingResult = false; pendingResult = null;
-  if (settings.open && !tableHost) settings.close();
+  dropStarted = null; awaitingResult = false; pendingResult = null; pendingLaunch = null;
   loadMatch(data, saved);
   // Joining mid-shot: the shot belongs to whichever device shoots this turn.
   remoteShot = phase === 'moving' && !myTurn();
@@ -948,6 +952,9 @@ $('board-status').append(onlineStatus);
 const tableLink = () => `${location.origin}${location.pathname}${tableHash(tableCode!)}`;
 function onlineUi() {
   const on = online();
+  // At a table, the table comes first: a guest reads why the controls below are off.
+  const newMatchSection = $('settings').querySelector('.new-match-settings')!;
+  if (on) newMatchSection.before(onlineSection); else newMatchSection.after(onlineSection);
   $('online-create').hidden = on; $('online-leave').hidden = !on; $('online-link-row').hidden = !on; onlineStatus.hidden = !on;
   document.querySelector<HTMLElement>('.practice-entry')!.hidden = on;
   const guest = on && !tableHost;
@@ -1002,11 +1009,12 @@ async function connectTable(code: string) {
   onlineUi();
   try {
     const { openTable } = await import('./net/online');
-    table = await openTable(code, tableHost, {
+    table = await openTable(code, {
       onSync: applySync, onLaunch: receiveLaunch, onPlace: receivePlacement,
       // A device arriving (or coming back) gets the match as it stands here.
       onJoin: (_userId, peerId) => { const message = syncMessage(); if (message) table?.sendSync(message, peerId); },
-      onMembers: members => { tableMembers = members; if (tableProblem.startsWith('Waiting')) tableProblem = ''; onlineUi(); hud(); },
+      // Someone arriving means the connection works again.
+      onMembers: members => { if (members.length > tableMembers.length) tableProblem = ''; tableMembers = members; onlineUi(); hud(); },
       onProblem: message => { tableProblem = message; onlineUi(); },
     });
   } catch {

@@ -3,7 +3,7 @@
 // game needs no server of its own. The table code doubles as the password that
 // encrypts the introduction, so relay operators cannot read or join it.
 import { joinRoom } from 'trystero';
-import { readHello, readLaunch, readPlacement, readSync, type Launch, type Placement, type Sync } from './protocol';
+import { readLaunch, readPlacement, readSync, type Launch, type Placement, type Sync } from './protocol';
 
 // Bump the suffix when messages change shape, so old and new builds never meet.
 const APP_ID = 'crokinole-around-the-board/online-v1';
@@ -17,13 +17,12 @@ export interface OnlineHandlers {
   /** A device arrived; reply with the current match if there is one. */
   onJoin: (userId: string, peerId: string) => void;
   /** Connected devices changed. `members` lists everyone but this device, in arrival order. */
-  onMembers: (members: string[], hostId: string | null) => void;
+  onMembers: (members: string[]) => void;
   onProblem: (message: string) => void;
 }
 export interface OnlineTable {
   code: string;
   self: string;
-  host: boolean;
   members: () => string[];
   sendSync: (sync: Sync, peerId?: string) => void;
   sendLaunch: (launch: Launch) => void;
@@ -31,17 +30,15 @@ export interface OnlineTable {
   leave: () => Promise<void>;
 }
 
-export async function openTable(code: string, host: boolean, handlers: OnlineHandlers): Promise<OnlineTable> {
+export async function openTable(code: string, handlers: OnlineHandlers): Promise<OnlineTable> {
   const room = joinRoom({ appId: APP_ID, password: code, maxUsers: MAX_USERS }, code);
   const { userId: self } = await room.getSelf();
   const sync = room.makeAction<Sync>('sync');
   const launch = room.makeAction<Launch>('launch');
   const place = room.makeAction<Placement>('place');
-  const hello = room.makeAction<{ host: boolean }>('hello');
   // Arrival order decides seats, so keep it rather than reading the peer map.
   const members: string[] = [];
-  let hostId: string | null = host ? self : null;
-  const changed = () => handlers.onMembers([...members], hostId);
+  const changed = () => handlers.onMembers([...members]);
   // A message can arrive just before its sender's join event; it still proves
   // the device is connected. Echoes of this device's own identity are ignored.
   const known = (from: string) => {
@@ -53,23 +50,16 @@ export async function openTable(code: string, host: boolean, handlers: OnlineHan
   sync.onMessage((data, { userId }) => { const v = readSync(data); if (v && known(userId)) handlers.onSync(v, userId); });
   launch.onMessage((data, { userId }) => { const v = readLaunch(data); if (v && known(userId)) handlers.onLaunch(v, userId); });
   place.onMessage((data, { userId }) => { const v = readPlacement(data); if (v && known(userId)) handlers.onPlace(v, userId); });
-  hello.onMessage((data, { userId }) => {
-    const v = readHello(data);
-    if (!v || !known(userId)) return;
-    if (v.host && !host) { hostId = userId; changed(); }
-  });
   room.onUserJoin(({ userId, peerId }) => {
     // Another tab in this same browser shares this device's identity.
     if (userId === self) { handlers.onProblem('This table is also open in another tab of this browser.'); return; }
     if (!members.includes(userId)) members.push(userId);
-    void hello.send({ host }, { target: peerId });
     changed();
     handlers.onJoin(userId, peerId);
   });
   room.onUserLeave(({ userId }) => {
     const at = members.indexOf(userId);
     if (at >= 0) members.splice(at, 1);
-    if (userId === hostId && !host) hostId = null;
     changed();
   });
   room.onError(error => {
@@ -79,7 +69,7 @@ export async function openTable(code: string, host: boolean, handlers: OnlineHan
   });
 
   return {
-    code, self, host,
+    code, self,
     members: () => [...members],
     sendSync: (data, peerId) => { void sync.send(data, peerId ? { target: peerId } : undefined); },
     sendLaunch: data => { void launch.send(data); },
