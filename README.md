@@ -1,23 +1,5 @@
 # Crokinole · Around the board
 
-## Online play
-
-**Settings → Play online → Open an online table** gives a link to send to the
-other players. Each player opens it on their own phone or computer; when they
-have joined, the host picks a mode and presses **Start a new game**. Two
-players need two devices; four players need two (one team each) or four.
-Every device shoots only for its own colors and watches the others' shots.
-
-There is no game server. Devices find each other through public Nostr relays
-([Trystero](https://github.com/dmotz/trystero)) and then talk directly over
-WebRTC, encrypted, with the table code as the password. Browsers can round the
-physics slightly differently, so the shooter's device decides each shot: the
-others watch it slide, then take that device's final board. Some strict or
-mobile networks block direct connections; those players cannot join live.
-Online matches save separately, and leaving the table brings back the local
-match. `npm run test:browser:online` plays a real two-device game through the
-public relays (needs internet; not run in CI).
-
 Desktop screens use a left control sidebar and a separate board on the right.
 Phones keep compact scores above the board. Two small icons sit at the board's upper left: the seat badge and the camera icon (tap it to reset the view). Each turn starts seated with a highlighted disc on the shooting line. Tap the line to move it, drag elsewhere to adjust the view, pinch to move closer, or flick through the disc to shoot. Sound controls
 live in Settings, with game mode and **Start a new game** at the top.
@@ -118,6 +100,24 @@ the panel; your dismissal survives a reload.
 
 A frontend-only, touch-first pass-and-play crokinole game built with TypeScript,
 Vite, and Three.js.
+
+## Online play
+
+**Settings → Play online → Open an online table** gives a link to send to the
+other players. Each player opens it on their own phone or computer; when they
+have joined, the host picks a mode and presses **Start a new game**. Two
+players need two devices; four players need two (one team each) or four.
+Every device shoots only for its own colors and watches the others' shots.
+
+There is no game server. Devices find each other through public Nostr relays
+([Trystero](https://github.com/dmotz/trystero)) and then talk directly over
+WebRTC, encrypted, with the table code as the password. Browsers can round the
+physics slightly differently, so the shooter's device decides each shot: the
+others watch it slide, then take that device's final board. Some strict or
+mobile networks block direct connections; those players cannot join live.
+Online matches save separately, and leaving the table brings back the local
+match. `npm run test:browser:online` plays a real two-device game through the
+public relays (needs internet; not run in CI).
 
 ## Run
 
