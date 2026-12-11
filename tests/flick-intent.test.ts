@@ -260,6 +260,8 @@ function route(samples: FlickSample[], coalesced: boolean) {
     ...flick, ...pointerHelpers, window: { addEventListener: () => {} },
     tubeGrab: () => false, tubeMove: () => false, tubeRelease: () => false,
     practice: false, practiceLog: null, beginLog: () => ({}),
+    // Offline play: this device shoots every turn and nothing is sent.
+    myTurn: () => true, table: null, remoteShot: false,
     paused: false, flickSpeedScale: () => 1, inward: () => ({ x: 0, y: -1 }), isSeated: () => true, sitDown: () => {}, settings: { open: false }, phase: 'pass', readyAt: 0, performance: { now: () => 1000 }, deadline: null,
     canvas: { clientWidth: 800, clientHeight: 800, addEventListener: (name: string, cb: (event: object) => void) => { handlers[name] = cb; }, setPointerCapture: () => {} },
     pointer: null, placementPointer: null, placementPress: { x: 0, y: 0 }, orbitPointer: null, orbitLast: { x: 0, y: 0 },

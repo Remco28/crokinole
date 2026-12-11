@@ -15,6 +15,8 @@ import { dropFinished, SMALL_SCREEN_QUERY, anglesFor, angleFromPoint, parseTubeP
 import { isFreshVisit, setupTutorial } from './tutorial';
 import { beginLog, createPracticePanel, liveText, recordEvent, recordStep, summarize, type ShotLog } from './practice';
 import { MATCH_STORAGE_KEY, readMatch, type Phase, type SavedMatch } from './game/session';
+import type { OnlineTable } from './net/online';
+import { assignSeats, formatTableCode, isNewer, makeTableCode, tableFromHash, tableHash, ZERO_STAMP, type Launch, type Placement, type Stamp, type Sync } from './net/protocol';
 const firstVisit = isFreshVisit(localStorage);
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('board-canvas');
@@ -97,7 +99,7 @@ document.addEventListener('keydown', () => { void unlockSound(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) sound.suspend(); });
 // Leaving the page with a shot clock running pauses the game, so the clock waits
 // (and a closed tab reopens at the Resume dialog instead of a forfeited shot).
-document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'pass' && deadline !== null && !practice) pauseGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && phase === 'pass' && deadline !== null && !practice && !online()) pauseGame(); });
 $('sound-toggle').addEventListener('click', () => {
   if (muted || volume === 0) { muted = false; if (volume === 0) volume = 0.65; } else muted = true;
   tablePreferences();
@@ -198,15 +200,44 @@ let shot: Shot | null = null, hadOpponent = false, staged: Disc | null = null, r
 const count = () => mode === 'duel' ? 2 : 4;
 const allowance = () => discsPerPlayer(mode, format);
 const yaw = () => player * Math.PI * 2 / count();
+// Online play: each device shoots only for its own seats. The shooter's device
+// decides every shot (browsers may round the physics differently), sends the
+// launch so others watch it slide, then sends the settled board, which they
+// adopt. `seats[p]` is the device playing player p; null until the host starts
+// a game. Online matches save under their own key, so the local match is kept
+// and comes back when the table is left.
+const ONLINE_STORAGE_KEY = 'crokinole-online-match', ONLINE_HOST_KEY = 'crokinole-online-host';
+let tableCode: string | null = null, tableHost = false, table: OnlineTable | null = null, leavingTable = false;
+let seats: string[] | null = null, stamp: Stamp = ZERO_STAMP, tableMembers: string[] = [], tableProblem = '';
+// A remote shot slides here too; its result arrives from the shooter's device.
+let remoteShot = false, awaitingResult = false, pendingResult: { sync: Sync; from: string; at: number } | null = null;
+const RESULT_WAIT_MS = 5000;
+const online = () => tableCode !== null;
+const isMine = (p: number) => !!table && seats?.[p] === table.self;
+const myTurn = () => !online() || isMine(player);
+// Watching someone else shoot, the view stays at this device's next seat.
+function viewYaw() {
+  if (myTurn() || !seats) return yaw();
+  for (let k = 1; k <= count(); k++) { const p = (player + k) % count(); if (isMine(p)) return p * Math.PI * 2 / count(); }
+  return yaw();
+}
 const side = (owner: number) => sideOf(mode, owner);
 const label = (i: number) => mode === 'teams' ? [`${names[0]} + ${names[2]}`, `${names[1]} + ${names[3]}`][i] : names[i];
+type MatchSnapshot = SavedMatch & { scoring: string; game: number; gamesWon: number[] };
+function snapshot(): MatchSnapshot {
+  return { scoring: formatKey(format), game, gamesWon, version: 2, mode, player, round, id, discs, scores, used, phase, review, roundResult, winnerDismissed, deadline, paused, remaining: pausedRemaining, stagedId: staged?.id ?? null, hadOpponent, shot: shot ? { touched: [...shot.touched], opponentContact: shot.opponentContact, side: shot.side } : null };
+}
 function save() {
-  if (practice) return;
-  const snapshot: SavedMatch & { scoring: string; game: number; gamesWon: number[] } = { scoring: formatKey(format), game, gamesWon, version: 2, mode, player, round, id, discs, scores, used, phase, review, roundResult, winnerDismissed, deadline, paused, remaining: pausedRemaining, stagedId: staged?.id ?? null, hadOpponent, shot: shot ? { touched: [...shot.touched], opponentContact: shot.opponentContact, side: shot.side } : null };
-  try { localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify(snapshot)); } catch { /* Storage is optional. */ }
+  // Nothing to keep before an online game starts, or once the table is left.
+  if (practice || leavingTable || (online() && !seats)) return;
+  try {
+    if (online()) localStorage.setItem(ONLINE_STORAGE_KEY, JSON.stringify({ code: tableCode, seats, stamp, clock: shotSeconds, match: snapshot() }));
+    else localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify(snapshot()));
+  } catch { /* Storage is optional. */ }
 }
 function pauseGame() {
-  if (paused || phase === 'won') return;
+  // Other players' devices keep going, so an online game cannot pause.
+  if (paused || phase === 'won' || online()) return;
   pausedRemaining = remainingTime(deadline, Date.now()); paused = true;
   cancel(); cancelOrbit(); placementPointer = null; touches.clear(); pinching = false; pinchDistance = 0;
   scene.setPaused(true); sound.suspend(); save(); pauseDialog.showModal();
@@ -244,9 +275,10 @@ function hud() {
   scoreboard.style.setProperty('--sides', String(scores.length));
   $('score-details').setAttribute('aria-expanded', String(scoreboardExpanded));
   scoreboard.innerHTML = scores.map((score, i) => {
+    const yours = online() && Array.from({ length: count() }, (_, p) => p).some(p => side(p) === i && isMine(p));
     const twenties = discs.filter(d => side(d.owner) === i && d.state === 'sunk').length;
     const played = mode === 'teams' ? used.filter((_, p) => side(p) === i).reduce((a, b) => a + b, 0) : used[i];
-    return `<button type="button" class="score ${side(player) === i ? 'active' : ''}" data-score-card="${i}" aria-expanded="${scoreboardExpanded}" aria-label="${label(i)}, ${score} match points${side(player) === i ? ', current turn' : ''}. ${scoreboardExpanded ? 'Hide' : 'Show'} details" style="--player:${colors[i]}"><span class="score-identity"><span class="dot"></span><span class="name">${label(i)}</span></span><span class="match-total"><strong>${score}</strong><small>pts</small></span><span class="score-stats"><small><span>Twenties</span><b>${twenties}</b></small><small><span>Played</span><b>${played} / ${discsPerSide(mode, format)}</b></small>${format.games === 3 ? `<small><span>Games won</span><b>${gamesWon[i]}</b></small>` : ''}</span></button>`;
+    return `<button type="button" class="score ${side(player) === i ? 'active' : ''}" data-score-card="${i}" aria-expanded="${scoreboardExpanded}" aria-label="${label(i)}, ${score} match points${side(player) === i ? ', current turn' : ''}. ${scoreboardExpanded ? 'Hide' : 'Show'} details" style="--player:${colors[i]}"><span class="score-identity"><span class="dot"></span><span class="name">${label(i)}${yours ? ' · you' : ''}</span></span><span class="match-total"><strong>${score}</strong><small>pts</small></span><span class="score-stats"><small><span>Twenties</span><b>${twenties}</b></small><small><span>Played</span><b>${played} / ${discsPerSide(mode, format)}</b></small>${format.games === 3 ? `<small><span>Games won</span><b>${gamesWon[i]}</b></small>` : ''}</span></button>`;
   }).join('');
   $('round-label').textContent = roundLabel();
   assignDitchSlots(discs);
@@ -288,12 +320,17 @@ function pass(message = '', restoreClock = false) {
     discs.push(staged);
   }
   if (!restoreClock) deadline = shotSeconds && !practice ? Date.now() + 850 + shotSeconds * 1000 : null;
-  sitDown(); scene.setYawTarget(yaw()); readyAt = performance.now() + 850;
-  banner.textContent = practice ? `Practice · ${names[player]}` : `${message ? message + ' · ' : ''}It's ${names[player]}'s turn`;
-  hint.textContent = practice ? 'Shoot freely; nothing is scored. Switch side to place a target in the other color.' : 'Tap the shooting line to move your disc. Drag elsewhere to look around; flick through your disc to shoot.';
+  if (myTurn()) sitDown();
+  scene.setYawTarget(viewYaw()); readyAt = performance.now() + 850;
+  const turn = !online() ? `It's ${names[player]}'s turn` : myTurn() ? `Your turn · ${names[player]}` : `${names[player]}'s turn`;
+  banner.textContent = practice ? `Practice · ${names[player]}` : `${message ? message + ' · ' : ''}${turn}`;
+  hint.textContent = practice ? 'Shoot freely; nothing is scored. Switch side to place a target in the other color.'
+    : myTurn() ? 'Tap the shooting line to move your disc. Drag elsewhere to look around; flick through your disc to shoot.'
+    : `Waiting for ${names[player]} to shoot. Drag to look around.`;
   next.hidden = true; scene.highlightDisc(staged.id); hud(); save();
 }
 function start() {
+  if (online()) { startOnline(); return; }
   // A new game asked for from practice replaces the saved match and ends practice.
   if (practice) { practice = false; delete document.body.dataset.practice; practicePanel.show(false); practiceLog = null; practiceRemaining = null; }
   dropStarted = null;
@@ -305,11 +342,28 @@ function start() {
   review = null; roundResult = null; shot = null; roundBoardFocus = false; winnerDismissed = false;
   settings.close(); pass();
 }
+// Only the host starts online games; seats go to the devices at the table then.
+function startOnline() {
+  if (!table || !tableHost) return;
+  const assigned = assignSeats($<HTMLSelectElement>('mode').value as Mode, [table.self, ...tableMembers]);
+  if (!assigned) { tableProblem = 'Waiting for another player to join this table.'; onlineUi(); return; }
+  tableProblem = ''; seats = assigned;
+  dropStarted = null; remoteShot = false; awaitingResult = false; pendingResult = null;
+  mode = $<HTMLSelectElement>('mode').value as Mode;
+  format = parseFormatKey(scoringSelect.value) ?? CLASSIC;
+  if (!formatAllowsMode(format, mode)) format = CLASSIC;
+  game = 1; gamesWon = Array(mode === 'ffa' ? 4 : 2).fill(0);
+  player = 0; round = 1; id = 0; discs = []; staged = null; scores = Array(mode === 'ffa' ? 4 : 2).fill(0); used = Array(count()).fill(0);
+  review = null; roundResult = null; shot = null; roundBoardFocus = false; winnerDismissed = false;
+  settings.close(); pass(); shareMatch(); onlineUi();
+}
 function nextRound() {
   // After a finished game of a longer match, the next game starts from zero.
   if (isGameOver(roundResult)) { game++; round = 1; scores = scores.map(() => 0); } else round++;
   discs = []; used.fill(0); player = startingPlayer(round, game, count());
   roundResult = null; roundBoardFocus = false; pass();
+  // Every device can move the table on; the others follow.
+  if (online()) shareMatch();
 }
 function practiceReset() {
   cancel(); cancelOrbit(); placementPointer = null; touches.clear(); pinching = false; pinchDistance = 0;
@@ -318,7 +372,7 @@ function practiceReset() {
   practicePanel.reset(); pass();
 }
 function enterPractice() {
-  if (practice || paused) return;
+  if (practice || paused || online()) return;
   save();
   practiceRemaining = remainingTime(deadline, Date.now());
   // Leave the saved match paused, so closing the tab mid-practice reopens it at
@@ -386,6 +440,7 @@ function winnerPresentation() {
   $('winner-overlay').hidden = !won || winnerDismissed;
   $('show-winner').hidden = !won || !winnerDismissed;
   if (!won) return;
+  $('winner-new-game').hidden = !canContinue();
   const winner = roundResult!.winner!;
   const title = `${label(winner)} ${mode === 'teams' ? 'Win' : 'Wins'}!`;
   $('winner-title').textContent = title;
@@ -433,11 +488,12 @@ function linePosition(clientX: number, clientY: number) {
   return { x: Math.sin(legalAngle) * 12, y: Math.cos(legalAngle) * 12 };
 }
 function placeAt(clientX: number, clientY: number) {
-  if (!staged) return;
+  if (!staged || !myTurn()) return;
   const position = linePosition(clientX, clientY); if (!position) return;
   const { x, y } = position;
   if (!discs.some(d => d !== staged && d.state === 'board' && Math.hypot(d.x - x, d.y - y) < 1.3)) {
     staged.x = x; staged.y = y; hud(); save();
+    table?.sendPlace({ discId: staged.id, x, y });
   } else hint.textContent = 'That spot is occupied. Tap a clear spot on your shooting line.';
 }
 const touches = new Map<number, { x: number; y: number }>();
@@ -490,14 +546,14 @@ canvas.addEventListener('pointerdown', e => {
   }
   if (canInspectBoard() && !settings.open && (phase !== 'pass' || performance.now() >= readyAt) && orbitPointer === null && pointer === null && (e.pointerType === 'touch' || e.button === 0)) {
     const p = scene.boardPoint(e.clientX, e.clientY);
-    if (phase === 'pass' && staged && p && !scene.isViewMoving() && canStartFlick(p, staged)) {
+    if (phase === 'pass' && staged && p && myTurn() && !scene.isViewMoving() && canStartFlick(p, staged)) {
       // A standing player reaching for the disc sits down; the next touch shoots.
       if (!isSeated(scene.getTargetLevel(), scene.getSeatView().polar, scene.getSeatView().distance)) { sitDown(); return; }
       pointer = e.pointerId; press = { x: e.clientX, y: e.clientY }; flickStart = p;
       discCrossed = false; flickContact = null;
       trail = [{ ...p, t: e.timeStamp }];
       contactTrail = [...trail];
-    } else if (phase === 'pass' && linePosition(e.clientX, e.clientY)) {
+    } else if (phase === 'pass' && myTurn() && linePosition(e.clientX, e.clientY)) {
       placementPointer = e.pointerId; placementPress = { x: e.clientX, y: e.clientY };
     } else {
       orbitPointer = e.pointerId; orbitLast = { x: e.clientX, y: e.clientY };
@@ -557,9 +613,31 @@ function sampleFlick(p: { x: number; y: number }, t: number) {
   trail = trail.filter(sample => t - sample.t <= 120);
 }
 function releaseFlick() {
-  if (phase !== 'pass' || !staged || !flickContact?.powered) return;
+  if (phase !== 'pass' || !staged || !flickContact?.powered || !myTurn()) return;
   const velocity = releaseShot(trail, staged, flickContact, flickSpeedScale(flickContact.finishDirection ?? flickContact.direction));
   if (!velocity) return;
+  if (table) {
+    stamp = { seq: stamp.seq + 1, from: table.self };
+    table.sendLaunch({ seq: stamp.seq, discId: staged.id, x: staged.x, y: staged.y, vx: velocity.x, vy: velocity.y, spin: velocity.spin });
+  }
+  remoteShot = false;
+  launch(velocity);
+}
+// Another device's shot: slide it here as it was launched there.
+function receiveLaunch(message: Launch, from: string) {
+  if (phase !== 'pass' || !staged || staged.id !== message.discId || seats?.[player] !== from) return;
+  const incoming = { seq: message.seq, from };
+  if (!isNewer(incoming, stamp)) return;
+  stamp = incoming; staged.x = message.x; staged.y = message.y;
+  remoteShot = true; awaitingResult = false;
+  launch({ x: message.vx, y: message.vy, spin: message.spin });
+}
+function receivePlacement(message: Placement, from: string) {
+  if (phase !== 'pass' || !staged || staged.id !== message.discId || seats?.[player] !== from) return;
+  staged.x = message.x; staged.y = message.y; hud(); save();
+}
+function launch(velocity: { x: number; y: number; spin: number }) {
+  if (!staged) return;
   cancel();
   hadOpponent = discs.some(d => d.state === 'board' && side(d.owner) !== side(player));
   shot = { touched: new Set([staged.id]), opponentContact: false, side: side(player), sideOf: side };
@@ -613,12 +691,23 @@ canvas.addEventListener('pointerup', e => {
   cancel();
 });
 function finishShot() {
+  if (remoteShot) {
+    // The shooter's device judges the shot; adopt its board once it arrives.
+    if (!awaitingResult) {
+      awaitingResult = true;
+      if (shotCamera !== 'off' && staged) scene.setFocus(settleFocus(discs, staged.id), SETTLE_DELAY_MS / 1000, GENTLE);
+      hint.textContent = `Waiting for ${names[player]}'s device to confirm the shot…`;
+    }
+    if (pendingResult) { const result = pendingResult; pendingResult = null; applySync(result.sync, result.from); }
+    return;
+  }
   // Optionally glide, slowly, to where the shot ended once everything has rested.
   if (shotCamera !== 'off' && staged) scene.setFocus(settleFocus(discs, staged.id), SETTLE_DELAY_MS / 1000, GENTLE);
   if (practice) { finishPracticeShot(); return; }
   review = beginReview(discs, inspectShot(discs, shot!, hadOpponent)); shot = null;
   phase = 'review'; next.hidden = true;
   reviewMessage(); hud(); save();
+  if (online()) shareMatch();
 }
 function expireShot() {
   scene.highlightDisc(null);
@@ -633,6 +722,7 @@ function expireShot() {
   banner.textContent = 'Time expired';
   hint.textContent = 'Shot forfeited. The unplayed disc moves to the ditch.';
   hud(); save();
+  if (online()) shareMatch();
 }
 function reviewMessage() {
   if (!review) return;
@@ -657,6 +747,8 @@ function awaitTubeDrop(): boolean {
   if (!dropFinished(now, dropStarted, lastLand, falling)) return true;
   dropStarted = null; return false;
 }
+// Online, only the host starts a new game; anyone can move on to the next round.
+const canContinue = () => !online() || phase !== 'won' || tableHost;
 function finishReview() {
   if (awaitTubeDrop()) return;
   const valid = review!.verdict.valid;
@@ -673,7 +765,7 @@ function finishReview() {
     const gameDone = isGameOver(roundResult);
     banner.textContent = roundResult.winner !== null ? `${label(roundResult.winner)} wins!` : gameDone ? 'Game complete' : 'Round complete';
     hint.textContent = roundResult.sides.map((row, i) => `${label(i)} +${row.awarded}`).join(' · ');
-    next.textContent = phase === 'won' ? 'Start a new game' : gameDone ? 'Next game' : 'Next round'; next.setAttribute('aria-label', next.textContent); next.dataset.mode = 'result'; next.hidden = false; hud(); save();
+    next.textContent = phase === 'won' ? 'Start a new game' : gameDone ? 'Next game' : 'Next round'; next.setAttribute('aria-label', next.textContent); next.dataset.mode = 'result'; next.hidden = !canContinue(); hud(); save();
     if (phase === 'won') $('inspect-board').focus({ preventScroll: true });
   } else { player = (player + 1) % count(); pass(valid ? '' : 'Foul resolved'); }
 }
@@ -726,18 +818,23 @@ function cameraControls(locked: boolean, seated: boolean) {
 let last = performance.now(), accumulator = 0, followPoint: { x: number; y: number } | null = null;
 function tick(now: number) {
   if (paused) { last = now; requestAnimationFrame(tick); return; }
-  $<HTMLButtonElement>('pause-button').disabled = phase === 'won' || practice;
-  const modeLabel = practice ? (phase === 'pass' ? 'Practice · place and shoot' : 'Practice · shot in motion') : phase === 'pass' ? 'Place and shoot' : phase === 'moving' ? 'Shot in motion' : phase === 'review' ? 'Shot review' : phase === 'won' ? 'Game complete' : 'Round complete';
+  $<HTMLButtonElement>('pause-button').disabled = phase === 'won' || practice || online();
+  const modeLabel = online() && !seats ? 'Online table' : practice ? (phase === 'pass' ? 'Practice · place and shoot' : 'Practice · shot in motion') : phase === 'pass' ? 'Place and shoot' : phase === 'moving' ? 'Shot in motion' : phase === 'review' ? 'Shot review' : phase === 'won' ? 'Game complete' : 'Round complete';
   if ($('board-mode').textContent !== modeLabel) $('board-mode').textContent = modeLabel;
   canvas.parentElement!.dataset.mode = phase === 'pass' ? 'play' : 'view';
   const seated = isSeated(scene.getTargetLevel(), scene.getSeatView().polar, scene.getSeatView().distance);
-  const guidance = phase !== 'pass' ? '' : seated ? 'Tap line to place · drag to look · flick through disc to shoot'
+  const guidance = phase !== 'pass' ? '' : !myTurn() ? `${names[player]} is shooting · drag to look` : seated ? 'Tap line to place · drag to look · flick through disc to shoot'
     : 'Standing to look · touch your disc to sit down and shoot';
   if ($('board-guidance').textContent !== guidance) $('board-guidance').textContent = guidance;
   const awaitingShot = phase === 'pass';
   // The shot clock stands still while Settings is open; shooting is blocked there too.
   if (awaitingShot && deadline !== null && settings.open) deadline += now - last;
-  if (awaitingShot && deadline !== null && Date.now() >= deadline) expireShot();
+  // Online, the shooter's device alone runs out the clock and tells the others.
+  if (awaitingShot && deadline !== null && Date.now() >= deadline && myTurn()) expireShot();
+  if (pendingResult && performance.now() - pendingResult.at > RESULT_WAIT_MS) {
+    // This device fell behind (a background tab runs slowly); catch up.
+    awaitingResult = true; const result = pendingResult; pendingResult = null; applySync(result.sync, result.from);
+  }
   clockLabel.hidden = !awaitingShot || practice;
   const remaining = deadline === null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
   clockLabel.textContent = remaining === null ? ' · Clock off' : ` · ${remaining}s`;
@@ -774,47 +871,191 @@ function tick(now: number) {
   assignDitchSlots(discs);
   // Hold the shooter view through the shot and its review; the next turn
   // moves it to the new disc, and round results return to the overview.
-  if (phase === 'pass') scene.setShotDisc(staged);
+  if (phase === 'pass') scene.setShotDisc(myTurn() ? staged : null);
   else if (phase !== 'moving' && phase !== 'review') scene.setShotDisc(null);
   scene.setTubes(tubesVisible(tubePref, smallScreen.matches) ? tubeSpecs(discs, mode, side, anglesFor(tubeStore, mode)) : []);
   scene.syncDiscs(discs, review); requestAnimationFrame(tick);
 }
-try {
-  const savedSkin = localStorage.getItem('crokinole-skin'); if (savedSkin && ['maple', 'walnut', 'slate'].includes(savedSkin)) { skin.value = savedSkin; scene.setSkin(savedSkin); }
-  const raw = localStorage.getItem(MATCH_STORAGE_KEY) ?? localStorage.getItem('crokinole-match');
-  if (raw) {
-    const data = readMatch(raw), saved = data ? readFormat(data, data as unknown as Record<string, unknown>) : null;
-    if (data && saved) {
-      format = saved.format; game = saved.game; gamesWon = saved.gamesWon;
-      mode = data.mode; player = data.player; round = data.round; id = data.id; discs = data.discs; scores = data.scores; used = data.used;
-      deadline = data.deadline; phase = data.phase; restored = true;
-      paused = data.paused; pausedRemaining = data.remaining;
-      staged = discs.find(d => d.id === data.stagedId) ?? null;
-      hadOpponent = data.hadOpponent;
-      shot = data.shot ? { ...data.shot, touched: new Set(data.shot.touched), sideOf: side } : null;
-      $<HTMLSelectElement>('mode').value = mode; scoringSelect.value = formatKey(format); syncScoringOptions();
-      roundResult = data.roundResult; review = data.review; winnerDismissed = data.winnerDismissed === true;
-    }
-  }
-} catch { /* Start fresh if storage is unavailable. */ }
-setupBoardArtwork(scene, skin);
-if (restored) {
-  if (phase === 'pass') sitDown();
-  scene.setYawTarget(yaw()); hud();
+// Load a checked match into play, from storage or from another device.
+function loadMatch(data: SavedMatch, saved: NonNullable<ReturnType<typeof readFormat>>) {
+  format = saved.format; game = saved.game; gamesWon = saved.gamesWon;
+  mode = data.mode; player = data.player; round = data.round; id = data.id; discs = data.discs; scores = data.scores; used = data.used;
+  deadline = data.deadline; phase = data.phase;
+  paused = data.paused; pausedRemaining = data.remaining;
+  staged = discs.find(d => d.id === data.stagedId) ?? null;
+  hadOpponent = data.hadOpponent;
+  shot = data.shot ? { ...data.shot, touched: new Set(data.shot.touched), sideOf: side } : null;
+  $<HTMLSelectElement>('mode').value = mode; scoringSelect.value = formatKey(format); syncScoringOptions();
+  roundResult = data.roundResult; review = data.review; winnerDismissed = data.winnerDismissed === true;
+}
+// Show a loaded match as it stands, whatever phase it is in.
+function presentLoaded() {
+  if (phase === 'pass' && myTurn()) sitDown();
+  scene.setYawTarget(viewYaw()); hud();
   if (phase === 'review') { next.hidden = true; reviewMessage(); }
   else if (phase === 'moving') { next.hidden = true; banner.textContent = 'Let it slide'; hint.textContent = 'Waiting for the board to settle…'; }
   else if (phase === 'round' || phase === 'won') {
     banner.textContent = phase === 'won' ? `${label(roundResult?.winner ?? scores.indexOf(Math.max(...scores)))} wins!` : isGameOver(roundResult) ? 'Game complete' : 'Round complete';
-    hint.textContent = 'Your table has been restored.';
-    next.textContent = phase === 'won' ? 'Start a new game' : isGameOver(roundResult) ? 'Next game' : 'Next round'; next.setAttribute('aria-label', next.textContent); next.dataset.mode = 'result'; next.hidden = false;
+    hint.textContent = online() ? roundResult!.sides.map((row, i) => `${label(i)} +${row.awarded}`).join(' · ') : 'Your table has been restored.';
+    next.textContent = phase === 'won' ? 'Start a new game' : isGameOver(roundResult) ? 'Next game' : 'Next round'; next.setAttribute('aria-label', next.textContent); next.dataset.mode = 'result'; next.hidden = !canContinue();
   } else {
     pass('', true);
   }
+  winnerPresentation();
+}
+
+// ── Online table ────────────────────────────────────────────────────────────
+function syncMessage(): Sync | null {
+  if (!seats) return null;
+  return { seq: stamp.seq, seats, match: JSON.stringify(snapshot()), remaining: phase === 'pass' ? remainingTime(deadline, Date.now()) : null, clock: shotSeconds };
+}
+// After a change this device decides, send the whole match to the others.
+function shareMatch() {
+  if (!table || !seats) return;
+  stamp = { seq: stamp.seq + 1, from: table.self };
+  const message = syncMessage(); if (message) table.sendSync(message);
+  save();
+}
+function applySync(sync: Sync, from: string) {
+  const incoming = { seq: sync.seq, from };
+  if (!isNewer(incoming, stamp)) return;
+  const data = readMatch(sync.match), saved = data ? readFormat(data, data as unknown as Record<string, unknown>) : null;
+  if (!data || !saved || sync.seats.length !== (data.mode === 'duel' ? 2 : 4)) return;
+  // A remote shot still sliding here finishes before its result replaces it.
+  if (phase === 'moving' && remoteShot && !awaitingResult && data.phase === 'review') { pendingResult = { sync, from, at: performance.now() }; return; }
+  stamp = incoming; seats = sync.seats;
+  // The match's shot clock is the host's; this device's own setting returns after.
+  shotSeconds = sync.clock; clockSelect.value = String(shotSeconds);
+  data.deadline = sync.remaining === null ? null : resumeDeadline(sync.remaining, Date.now());
+  data.paused = false; data.remaining = null;
+  // Winner screen dismissal is this device's own choice.
+  data.winnerDismissed = phase === 'won' && data.phase === 'won' ? winnerDismissed : false;
+  cancel(); cancelOrbit(); placementPointer = null; touches.clear(); pinching = false; pinchDistance = 0;
+  dropStarted = null; awaitingResult = false; pendingResult = null;
+  if (settings.open && !tableHost) settings.close();
+  loadMatch(data, saved);
+  // Joining mid-shot: the shot belongs to whichever device shoots this turn.
+  remoteShot = phase === 'moving' && !myTurn();
+  presentLoaded(); onlineUi(); save();
+}
+const onlineSection = document.createElement('section');
+onlineSection.className = 'online-settings'; onlineSection.setAttribute('aria-labelledby', 'online-title');
+onlineSection.innerHTML = '<h3 id="online-title">Play online</h3><p id="online-note"></p><div id="online-link-row" hidden><input id="online-link" readonly aria-label="Table link"><button type="button" id="online-copy">Copy link</button></div><button type="button" id="online-create">Open an online table</button><button type="button" id="online-leave" hidden>Leave online table</button>';
+$('settings').querySelector('.new-match-settings')!.after(onlineSection);
+const onlineStatus = document.createElement('span');
+onlineStatus.id = 'online-status'; onlineStatus.hidden = true;
+$('board-status').append(onlineStatus);
+const tableLink = () => `${location.origin}${location.pathname}${tableHash(tableCode!)}`;
+function onlineUi() {
+  const on = online();
+  $('online-create').hidden = on; $('online-leave').hidden = !on; $('online-link-row').hidden = !on; onlineStatus.hidden = !on;
+  document.querySelector<HTMLElement>('.practice-entry')!.hidden = on;
+  const guest = on && !tableHost;
+  for (const control of [$<HTMLSelectElement>('mode'), scoringSelect, clockSelect, $<HTMLButtonElement>('new-game')]) control.disabled = guest;
+  syncScoringOptions();
+  if (!on) {
+    $('online-note').textContent = 'Play with friends on their own phones or computers. You get a link to send them; nothing is stored on a server.';
+    return;
+  }
+  $<HTMLInputElement>('online-link').value = tableLink();
+  const others = tableMembers.length;
+  const missing = seats && table ? seats.filter(s => s !== table!.self && !tableMembers.includes(s)).length : 0;
+  const status = tableProblem || (!table ? 'Connecting…'
+    : !seats ? (others === 0 ? 'Waiting for players' : tableHost ? `${others + 1} at the table` : 'Waiting for the host')
+    : missing ? 'A player is disconnected' : !seats.includes(table.self) ? 'Watching' : `${others + 1} connected`);
+  onlineStatus.textContent = `Online ${formatTableCode(tableCode!)} · ${status}`;
+  onlineStatus.dataset.state = tableProblem || missing ? 'problem' : table && others > 0 ? 'ok' : 'waiting';
+  $('online-note').textContent = tableHost
+    ? (seats ? 'Send this link to anyone who should join. Start a new game above to play again; seats go to the devices here then.'
+      : `Send this link to the other players. When they have joined, choose a mode and press Start a new game above. Two players need two devices; four players need two or four.`)
+    : 'You joined from a link. The host chooses the mode and starts each new game.';
+  if (!seats && !practice) {
+    banner.textContent = tableHost ? 'Your online table is open' : 'Joining an online table';
+    hint.textContent = tableHost ? (others ? 'Open Settings and press Start a new game.' : 'Open Settings to copy the link and send it to the other players.') : table ? 'Waiting for the host to start the game.' : 'Connecting to the table…';
+  }
+}
+$('online-copy').addEventListener('click', async () => {
+  const link = tableLink();
+  try {
+    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Crokinole', text: 'Join my crokinole table', url: link });
+    else { await navigator.clipboard.writeText(link); $('online-copy').textContent = 'Copied'; setTimeout(() => { $('online-copy').textContent = 'Copy link'; }, 1600); }
+  } catch { $<HTMLInputElement>('online-link').select(); }
+});
+// Opening and leaving a table reload the page, as leaving practice does, so the
+// local match is saved first and comes back exactly as it was.
+$('online-create').addEventListener('click', () => {
+  if (online() || practice) return;
+  save();
+  const code = makeTableCode();
+  try { localStorage.setItem(ONLINE_HOST_KEY, code); localStorage.removeItem(ONLINE_STORAGE_KEY); } catch { /* The table still opens; a reload loses host status. */ }
+  location.hash = tableHash(code); location.reload();
+});
+$('online-leave').addEventListener('click', () => {
+  if (!online()) return;
+  leavingTable = true; void table?.leave();
+  try { localStorage.removeItem(ONLINE_STORAGE_KEY); if (localStorage.getItem(ONLINE_HOST_KEY) === tableCode) localStorage.removeItem(ONLINE_HOST_KEY); } catch { /* optional */ }
+  history.replaceState(null, '', location.pathname + location.search); location.reload();
+});
+// A different table link pasted into this tab opens that table.
+window.addEventListener('hashchange', () => { if (tableFromHash(location.hash) !== tableCode) { leavingTable = online(); location.reload(); } });
+async function connectTable(code: string) {
+  onlineUi();
+  try {
+    const { openTable } = await import('./net/online');
+    table = await openTable(code, tableHost, {
+      onSync: applySync, onLaunch: receiveLaunch, onPlace: receivePlacement,
+      // A device arriving (or coming back) gets the match as it stands here.
+      onJoin: (_userId, peerId) => { const message = syncMessage(); if (message) table?.sendSync(message, peerId); },
+      onMembers: members => { tableMembers = members; if (tableProblem.startsWith('Waiting')) tableProblem = ''; onlineUi(); hud(); },
+      onProblem: message => { tableProblem = message; onlineUi(); },
+    });
+  } catch {
+    tableProblem = 'Online play could not start in this browser.';
+  }
+  // This device's seats are known now, so the turn can be shown properly, and a
+  // shot that was sliding at reload is judged here only if it was this device's.
+  if (phase === 'moving') { remoteShot = !myTurn(); awaitingResult = false; }
+  if (seats) presentLoaded(); else hud();
+  onlineUi();
+}
+
+try {
+  const savedSkin = localStorage.getItem('crokinole-skin'); if (savedSkin && ['maple', 'walnut', 'slate'].includes(savedSkin)) { skin.value = savedSkin; scene.setSkin(savedSkin); }
+  tableCode = tableFromHash(location.hash);
+  if (tableCode) {
+    // Online: pick the table up where this device left it, if it was here before.
+    tableHost = localStorage.getItem(ONLINE_HOST_KEY) === tableCode;
+    const kept = JSON.parse(localStorage.getItem(ONLINE_STORAGE_KEY) ?? 'null');
+    if (kept && kept.code === tableCode && Array.isArray(kept.seats) && kept.stamp && Number.isInteger(kept.stamp.seq) && typeof kept.stamp.from === 'string') {
+      const data = readMatch(JSON.stringify(kept.match)), saved = data ? readFormat(data, data as unknown as Record<string, unknown>) : null;
+      if (data && saved && kept.seats.length === (data.mode === 'duel' ? 2 : 4) && kept.seats.every((s: unknown) => typeof s === 'string')) {
+        loadMatch(data, saved); seats = kept.seats; stamp = { seq: kept.stamp.seq, from: kept.stamp.from }; paused = false;
+        // Until connected, no shot here counts as this device's to judge.
+        remoteShot = data.phase === 'moving';
+        if ([0, 30, 60].includes(kept.clock)) { shotSeconds = kept.clock; clockSelect.value = String(shotSeconds); }
+        restored = true;
+      }
+    }
+  } else {
+    const raw = localStorage.getItem(MATCH_STORAGE_KEY) ?? localStorage.getItem('crokinole-match');
+    if (raw) {
+      const data = readMatch(raw), saved = data ? readFormat(data, data as unknown as Record<string, unknown>) : null;
+      if (data && saved) { loadMatch(data, saved); restored = true; }
+    }
+  }
+} catch { /* Start fresh if storage is unavailable. */ }
+setupBoardArtwork(scene, skin);
+if (restored) presentLoaded();
+else if (tableCode) {
+  // An empty board until the host starts a game.
+  discs = []; staged = null; review = null; roundResult = null; shot = null; deadline = null; phase = 'round';
+  next.hidden = true; hud();
 } else pass();
 // Open the page with the camera already in place, not gliding into it.
-if (phase === 'pass') scene.setShotDisc(staged);
+if (phase === 'pass') scene.setShotDisc(myTurn() ? staged : null);
 scene.snapView();
 winnerPresentation();
 if (paused) { scene.setPaused(true); pauseDialog.showModal(); }
 requestAnimationFrame(tick);
+if (tableCode) void connectTable(tableCode); else onlineUi();
 if (firstVisit && !paused) tutorial.open();

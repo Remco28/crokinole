@@ -323,3 +323,11 @@ body[data-theme=light] #fullscreen-toggle{background:#fffdf7cc;border-color:#626
 /* The final countdown sits just left of it, where they share a row. */
 #final-countdown-badge{right:52px}
 @media(max-width:899px){#fullscreen-toggle{top:52px;right:0}#show-winner{right:42px}#final-countdown-badge{right:14px}}
+/* Online play */
+.online-settings{border-bottom:1px solid #48504a;padding-bottom:18px;margin-bottom:18px}.online-settings h3{margin:0 0 4px}.online-settings>button{width:100%;margin-top:10px}
+#online-link-row{display:flex;gap:8px;margin-top:10px}#online-link{flex:1;min-width:0;border:1px solid #48504a;background:#171d1c;color:inherit;border-radius:9px;padding:10px 12px;font-size:12px}
+body[data-theme=light] .online-settings{border-color:#b7b5aa}body[data-theme=light] #online-link{background:#f3efe5;border-color:#b7b5aa}
+#online-status{margin-left:auto;padding:3px 9px;border-radius:999px;border:1px solid #48504a;font-variant-numeric:tabular-nums;white-space:nowrap}
+#online-status[data-state=ok]{border-color:#6f8f6a;color:#b9d3b2}#online-status[data-state=problem]{border-color:#b8705f;color:#ffb3a2}
+body[data-theme=light] #online-status[data-state=ok]{color:#3f6a38}body[data-theme=light] #online-status[data-state=problem]{color:#9a3b25}
+#online-status[hidden]{display:none}

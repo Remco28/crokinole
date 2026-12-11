@@ -14,12 +14,13 @@
     "test:browser:discs": "node tests/browser-discs.mjs && node tests/browser-disc-render.mjs"
   },
   "dependencies": {
-    "three": "^0.180.0"
+    "three": "^0.180.0",
+    "trystero": "^0.27.0"
   },
   "devDependencies": {
+    "@types/three": "^0.180.0",
     "typescript": "^5.6.0",
     "vite": "^6.0.0",
-    "vitest": "^2.1.0",
-    "@types/three": "^0.180.0"
+    "vitest": "^2.1.0"
   }
 }
