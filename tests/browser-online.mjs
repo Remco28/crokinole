@@ -56,7 +56,7 @@ async function device(name) {
   }
   await call('Page.enable');
   // Quiet, tutorial already seen, no shot clock.
-  await call('Page.addScriptToEvaluateOnNewDocument', { source: `if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded','1'); localStorage.setItem('crokinole-tutorial','1'); localStorage.setItem('crokinole-clock','0'); localStorage.setItem('crokinole-table',JSON.stringify({view:'seated',zoom:1.2,muted:true,activeDiscHighlight:false})); }` });
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded','1'); localStorage.setItem('crokinole-tutorial','1'); localStorage.setItem('crokinole-clock','0'); localStorage.setItem('crokinole-table',JSON.stringify({view:'seated',zoom:1.2,zoomChosen:true,muted:true,activeDiscHighlight:false})); }` });
   async function open(url) {
     await evaluate('window.__oldDocument=true').catch(() => {});
     await call('Page.navigate', { url });

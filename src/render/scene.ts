@@ -621,17 +621,18 @@ export function createScene(canvas: HTMLCanvasElement) {
     }
     if (ringNumbers) {
       ctx.save();
-      ctx.shadowBlur = 0; ctx.fillStyle = ctx.strokeStyle; ctx.globalAlpha = art ? 0.75 : 0.5;
+      ctx.shadowBlur = 0; ctx.fillStyle = ctx.strokeStyle; ctx.globalAlpha = art ? 0.8 : 0.6;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (let seat = 0; seat < 4; seat++) {
         // Beside each player's lane, so a shot straight in does not cross a number.
         const along = seat * Math.PI / 2 + Math.PI / 8;
-        for (const [value, r, size] of [[15, 2.45, 0.75], [10, 6, 0.95], [5, 10, 0.95]] as const) {
+        for (const [value, r, size] of [[15, 2.45, 0.9], [10, 6, 1.2], [5, 10, 1.2]] as const) {
           const bx = Math.sin(along) * r, by = Math.cos(along) * r;
           ctx.save();
-          // The canvas is presented upright to the seat at its bottom edge, so a
-          // number turns to face whichever edge it sits beside.
-          ctx.translate(cx + toPx(bx), cx + toPx(by)); ctx.rotate(-along);
+          // The top's UVs put board +y at the canvas top, so the canvas is seen
+          // reflected: board (x, y) is canvas (x, -y). Undo the reflection per
+          // glyph, then turn it to face the seat it sits beside.
+          ctx.translate(cx + toPx(bx), cx - toPx(by)); ctx.rotate(along); ctx.scale(1, -1);
           ctx.font = `700 ${toPx(size)}px Manrope, 'DM Sans', sans-serif`;
           ctx.fillText(String(value), 0, 0);
           ctx.restore();

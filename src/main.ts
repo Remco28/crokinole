@@ -6,7 +6,7 @@ import { startsFlick, turnsToView } from './game/flick-start';
 import { pointerMoveSamples } from './game/pointer';
 import { createScene, SHOT_VIEW, TILT, isSeated, nearestStop, type CameraStop } from './render/scene';
 import { makeDisc, moving, step, type Disc, type Shot } from './sim/physics';
-import { completeRound, inspectShot, sideOf, type Mode, type RoundResult } from './game/rules';
+import { completeRound, inspectShot, sideOf, type Mode, type RoundResult, type ShotVerdict } from './game/rules';
 import { assignDitchSlots, beginReview, reviewDuration, type ShotReview } from './game/review';
 import { PLAYER_NAMES as names, PLAYER_COLORS as colors } from './game/players';
 import { remainingTime, resumeDeadline } from './game/clock';
@@ -30,8 +30,12 @@ const pauseDialog = $<HTMLDialogElement>('pause-dialog');
 let paused = false, pausedRemaining: number | null = null;
 const sound = new BoardSound();
 // A portrait phone starts a little further back so the whole rim fits its width.
-const DEFAULT_ZOOM = window.innerWidth < 600 && window.innerHeight > window.innerWidth ? 1 : 1.2;
-let volume = 0.65, muted = false, tilt: number = TILT.overview, zoom = DEFAULT_ZOOM, theme: 'light' | 'dark' = 'light', activeDiscHighlight = true, ringNumbers = true, invertDrag = false, finalCountdown = true, shotCamera: ShotCamera = 'follow', tubePref: TubePref = 'on';
+// Portrait phones start further back so the whole board fits the width.
+// The zoom is only remembered once the player pinches or scrolls; until then
+// it follows the window, including a turn into portrait.
+const defaultZoom = () => window.innerWidth < 600 && window.innerHeight > window.innerWidth ? 1 : 1.2;
+let zoomChosen = false;
+let volume = 0.65, muted = false, tilt: number = TILT.overview, zoom = defaultZoom(), theme: 'light' | 'dark' = 'light', activeDiscHighlight = true, ringNumbers = true, invertDrag = false, finalCountdown = true, shotCamera: ShotCamera = 'follow', tubePref: TubePref = 'on';
 let tubeStore: TubeAngleStore = {};
 const smallScreen = window.matchMedia(SMALL_SCREEN_QUERY);
 const clampZoom = (value: number) => Math.max(0.75, Math.min(SHOT_VIEW.maxZoom, value));
@@ -53,7 +57,7 @@ const inward = (disc: { x: number; y: number }) => {
 try {
   const prefs = JSON.parse(localStorage.getItem('crokinole-table') || '{}');
   if (typeof prefs.volume === 'number' && Number.isFinite(prefs.volume)) volume = Math.max(0, Math.min(1, prefs.volume));
-  if (typeof prefs.zoom === 'number' && Number.isFinite(prefs.zoom)) zoom = clampZoom(prefs.zoom);
+  if (prefs.zoomChosen === true && typeof prefs.zoom === 'number' && Number.isFinite(prefs.zoom)) { zoom = clampZoom(prefs.zoom); zoomChosen = true; }
   muted = prefs.muted === true;
   if (typeof prefs.activeDiscHighlight === 'boolean') activeDiscHighlight = prefs.activeDiscHighlight;
   if (typeof prefs.ringNumbers === 'boolean') ringNumbers = prefs.ringNumbers;
@@ -88,7 +92,7 @@ function tablePreferences() {
   if (scene) tilt = scene.getTilt();
   // view is kept for older builds that only know standing and seated.
   const view = tilt >= TILT.table - 0.01 ? 'seated' : 'standing', tiltDegrees = Math.round(tilt * 1800 / Math.PI) / 10;
-  try { localStorage.setItem('crokinole-table', JSON.stringify({ volume, muted, view, tilt: tiltDegrees, zoom, theme, activeDiscHighlight, ringNumbers, invertDrag, finalCountdown, shotCamera, tubes: tubePref, tubeAngles: tubeStore })); } catch { /* optional */ }
+  try { localStorage.setItem('crokinole-table', JSON.stringify({ volume, muted, view, tilt: tiltDegrees, zoom: zoomChosen ? zoom : undefined, zoomChosen, theme, activeDiscHighlight, ringNumbers, invertDrag, finalCountdown, shotCamera, tubes: tubePref, tubeAngles: tubeStore })); } catch { /* optional */ }
 }
 const activeDiscHighlightSetting = document.createElement('label');
 activeDiscHighlightSetting.className = 'theme-setting';
@@ -441,7 +445,7 @@ function exitPractice() {
 // centered on the player's quadrant.
 function resetView() {
   if (!canInspectBoard() || pointer !== null || orbitPointer !== null || placementPointer !== null || pinching || settings.open) return;
-  setZoom(DEFAULT_ZOOM); scene.setTilt(TILT.table); scene.centerView();
+  zoomChosen = false; zoom = defaultZoom(); scene.setZoom(zoom); scene.setTilt(TILT.table); scene.centerView();
   tablePreferences();
 }
 function sitDown() {
@@ -522,15 +526,20 @@ function touchDistance() {
   return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
 }
 function setZoom(value: number) {
-  if (paused || !canInspectBoard() || pointer !== null || orbitPointer !== null || settings.open) return;
-  zoom = clampZoom(value); scene.setZoom(zoom); tablePreferences();
+  if (paused || !canInspectBoard() || pointer !== null || orbitPointer !== null || settings.open) return false;
+  zoom = clampZoom(value); zoomChosen = true; scene.setZoom(zoom); tablePreferences();
+  return true;
 }
+window.addEventListener('resize', () => {
+  if (zoomChosen || zoom === defaultZoom()) return;
+  zoom = defaultZoom(); scene.setZoom(zoom);
+});
 // A mouse wheel (or a trackpad pinch, which arrives as a wheel with Ctrl)
 // zooms like a two-finger pinch.
+// Only a wheel that zooms is kept from the page, so a short window still scrolls.
 canvas.addEventListener('wheel', e => {
-  e.preventDefault();
   const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-  setZoom(zoom * Math.exp(-Math.max(-200, Math.min(200, step)) * (e.ctrlKey ? 0.01 : 0.0015)));
+  if (setZoom(zoom * Math.exp(-Math.max(-200, Math.min(200, step)) * (e.ctrlKey ? 0.01 : 0.0015)))) e.preventDefault();
 }, { passive: false });
 // Tubes slide around the rim by dragging them. A drag that starts on a tube
 // moves only the tube, never the camera or a flick.
@@ -572,7 +581,7 @@ canvas.addEventListener('pointerdown', e => {
   }
   if (canInspectBoard() && !settings.open && (phase !== 'pass' || performance.now() >= readyAt) && orbitPointer === null && pointer === null && (e.pointerType === 'touch' || e.button === 0)) {
     const p = scene.boardPoint(e.clientX, e.clientY);
-    if (phase === 'pass' && staged && p && myTurn() && !scene.isViewMoving() && startsFlick(p, staged)) {
+    if (phase === 'pass' && staged && p && myTurn() && !scene.isViewMoving() && startsFlick(p, staged, yaw())) {
       // A standing player reaching for the disc sits down; the next touch shoots.
       if (!isSeated(scene.getTargetLevel(), scene.getSeatView().polar, scene.getSeatView().distance)) { sitDown(); return; }
       pointer = e.pointerId; press = { x: e.clientX, y: e.clientY }; flickStart = p;
@@ -757,10 +766,25 @@ function reviewMessage() {
   // Discs that dropped into the hole on this shot (earlier 20s are already cleared).
   const twenties = verdict.valid ? discs.filter(d => d.state === 'sunk' && !d.holeCleared) : [];
   banner.textContent = !verdict.valid ? 'Foul' : twenties.length ? `Twenty! · ${twenties.map(d => names[d.owner]).join(' and ')} scores 20` : 'Shot complete';
-  const reason = foulReason(verdict.reason);
-  const removal = removed.length ? `${removedText(removed)} ${removed.length === 1 ? 'goes' : 'go'} to the ditch.` : twenties.length ? `The 20 goes to the tube on the rim and counts at the end of the round.` : 'Take a moment to see where everything landed.';
-  const revoked = verdict.revokedTwenties ? ` ${verdict.revokedTwenties} ${verdict.revokedTwenties === 1 ? 'twenty' : 'twenties'} cancelled.` : '';
-  hint.textContent = `${reason} ${removal}${revoked}`.trim();
+  const twenty = !twenties.length ? '' : tubesVisible(tubePref, smallScreen.matches)
+    ? `The 20 goes to the tube on the rim and counts at the end of the round.`
+    : `The 20 is set aside and counts at the end of the round.`;
+  const parts = [foulReason(verdict.reason), removalText(verdict, removed, false), twenty].filter(Boolean);
+  hint.textContent = parts.length ? parts.join(' ') : 'Take a moment to see where everything landed.';
+}
+// What left the board on this shot, and why. `past` words it for the note
+// shown once the turn has moved on.
+function removalText(verdict: ShotVerdict, removed: { id: number; owner: number }[], past: boolean) {
+  const fouled = removed.filter(d => verdict.foulIds.includes(d.id));
+  const outside = removed.filter(d => !verdict.foulIds.includes(d.id));
+  const go = (n: number) => past ? 'went' : n === 1 ? 'goes' : 'go';
+  const parts: string[] = [];
+  if (fouled.length === 1) parts.push(`${removedText(fouled)} ${go(1)} to the ditch.`);
+  if (fouled.length > 1) parts.push(`${removedText(fouled)} ${go(2)} to the ditch: a foul removes every disc of the shooter's side that the shot touched.`);
+  const revoked = verdict.revokedTwenties;
+  if (revoked) parts.push(revoked === 1 ? `A disc in the 20 hole was part of the foul, so its 20 ${past ? 'did' : 'does'} not count.` : `${revoked} discs in the 20 hole were part of the foul, so their 20s ${past ? 'did' : 'do'} not count.`);
+  if (outside.length) parts.push(`${removedText(outside)} ${past ? 'ended' : outside.length === 1 ? 'ends' : 'end'} on or outside the shooting line and ${go(outside.length)} to the ditch.`);
+  return parts.join(' ');
 }
 function foulReason(reason: string | null) {
   return reason === 'opponent-missed' ? 'No opponent disc was hit.'
@@ -792,7 +816,7 @@ const canContinue = () => !online() || phase !== 'won' || tableHost;
 function finishReview() {
   if (awaitTubeDrop()) return;
   const valid = review!.verdict.valid;
-  const foulNote = valid ? '' : `${names[player]}'s foul: ${foulReason(review!.verdict.reason).replace(/^./, c => c.toLowerCase())}${review!.removed.length ? ` ${removedText(review!.removed)} went to the ditch.` : ''}`;
+  const foulNote = valid ? '' : `${names[player]}'s foul: ${foulReason(review!.verdict.reason).replace(/^./, c => c.toLowerCase())} ${removalText(review!.verdict, review!.removed, true)}`.trim();
   review = null;
   if (used.every(n => n === allowance())) {
     // A 20 from the last shot goes to its tube, as at any other turn.

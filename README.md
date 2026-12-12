@@ -68,9 +68,12 @@ save compatibility, tuning details, and the GitHub Pages playtest deployment.
 See [input findings](docs/physics/input-findings.md) for near-edge shot-detection
 results, reusable diagnostic scripts, and the remaining separate physics issues.
 
-A swipe aimed at the disc from behind, up to 50° either side of straight in,
-shoots, so a straight swipe up the screen works after you slide the disc along
-the line (`STRAIGHT_SWIPES` in `src/game/flick-start.ts` turns this off).
+A swipe aimed at the disc from behind, up to 50° either side of straight in or
+of straight ahead from your seat, shoots, so a straight swipe up the screen
+works wherever you slide the disc along the line, quadrant ends included. A
+stroke that starts in the original corridor behind the disc keeps the original
+rule for when it becomes a view drag (`STRAIGHT_SWIPES` in
+`src/game/flick-start.ts` turns all of this off).
 Faint 15, 10 and 5 values are printed in the scoring rings; **Settings → Ring
 values on the board** hides them. A 20 is announced when it drops, and a foul's
 reason stays on screen into the next player's turn.
@@ -150,11 +153,12 @@ slides along the stool toward your end of the shooting line and perches on the
 edge for shots from the quadrant lines. A shot gesture holds the camera
 steady until release; camera transitions finish before accepting a flick.
 
-Two-finger pinch, or the mouse wheel on a computer, adjusts zoom. Phones start a
-little further back so the whole rim fits. Handover preserves your zoom. Pinching cancels a view
+Two-finger pinch, or the mouse wheel on a computer, adjusts zoom. Portrait phones start
+further back (1×) so the whole rim fits; the zoom is remembered only once you
+pinch or scroll. Handover preserves your zoom. Pinching cancels a view
 drag or shot attempt.
 
-Pinching in past the default during your turn moves into the shooter view: the
+Zooming in past 1.2× during your turn moves into the shooter view: the
 eye comes down and in behind your disc, aimed at the center, so the disc grows
 while the board ahead stays in view (full at 4×). Drags orbit around your disc and
 tilt the view. The view holds through the shot and its review, glides to the

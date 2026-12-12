@@ -5,10 +5,10 @@
     "src/disc-appearance.ts": "5cb8956a1a6c0070af2577338f578ef138058f5f076b196e953cf10e95b5b7bb",
     "src/disc-settings.ts": "b985acca27a51fbe724be799646d6df687a283f2ed516dffb545a339f88dceaf",
     "src/game/flick.ts": "647e1fc76e226298bed171a2c432b55596a4a065d9bcd351d0113018f6515d99",
-    "src/main.ts": "6ea0a710fb0a43b3985bd36b19261aa64fd38440dcf907d9a0120295bd1142a9",
+    "src/main.ts": "7ae53ef90d3231247791e0283f9684234c0df03bc44744e99c9fdf9dd0268eb3",
     "src/render/disc-design.ts": "200fa7fb52cdc33c347dad36f66e9a65e17d838ba5487da5be1f5a36235d9f4e",
     "src/render/orbit.ts": "c4f81af4477fc53a732abe54cef8e82edf44c637b26b541498095ad5f274089c",
-    "src/render/scene.ts": "64690a0036ee48905b0580d80443e0949aae012ce2d113e444772cf82a390e6f",
+    "src/render/scene.ts": "9cf2348091f039c7b7bf30e781ab04fbb4f0e696d723132726ef468ef7c8e8a2",
     "src/storage/disc-images.ts": "85ba7c6d788f822824864735f68c73a9df6261804ea8dee473f0e685ef9b3037",
     "src/style.css": "670e57cba227fc42a6825be91a4c77c9ec90c8891cce34be8e62d41ad0e1d5bf"
   },

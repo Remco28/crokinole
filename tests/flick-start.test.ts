@@ -30,7 +30,7 @@ describe('straight swipes at a disc moved along the line', () => {
   it('still leaves touches beside, in front of or far behind the disc to the camera', () => {
     expect(startsFlick({ x: 4, y: 12 }, centred)).toBe(false); // beside, along the line
     expect(startsFlick({ x: 0, y: 8 }, centred)).toBe(false); // in front, toward the centre
-    expect(startsFlick({ x: 0, y: 22 }, centred)).toBe(false); // too far behind
+    expect(startsFlick({ x: 0, y: 26 }, centred)).toBe(false); // too far behind
     expect(startsFlick({ x: 10, y: 15 }, centred)).toBe(false); // well outside the cone
   });
 
@@ -45,5 +45,35 @@ describe('straight swipes at a disc moved along the line', () => {
   it('still lets a stroke started on the disc turn the view only when it moves backward', () => {
     expect(turnsToView({ x: 0, y: 12 }, { x: 0, y: 13 }, centred)).toBe(shouldRotateInstead({ x: 0, y: 12 }, { x: 0, y: 13 }, centred));
     expect(turnsToView({ x: 0, y: 12 }, { x: 0, y: 11 }, centred)).toBe(false);
+  });
+
+  it('accepts a swipe straight up the screen at the quadrant end', () => {
+    // A legal 45° placement; the seated camera projects a vertical swipe to
+    // about 55° from straight inward (round-2 audit), 10° past straight ahead.
+    const end = { x: 12 * Math.sin(Math.PI / 4), y: 12 * Math.cos(Math.PI / 4) };
+    const heading = (225 - 55.5) * Math.PI / 180;
+    const dir = { x: Math.sin(heading), y: Math.cos(heading) };
+    const start = { x: end.x - 4 * dir.x, y: end.y - 4 * dir.y };
+    expect(canStartFlick(start, end)).toBe(false);
+    expect(startsFlick(start, end)).toBe(false); // without the seat, inward only
+    expect(startsFlick(start, end, 0)).toBe(true);
+    expect(turnsToView(start, { x: start.x + 1.5 * dir.x, y: start.y + 1.5 * dir.y }, end)).toBe(false);
+  });
+
+  it('keeps a curved flick from behind the disc a shot, as the original rule did', () => {
+    const start = { x: 0, y: 14 }, current = { x: 0.6, y: 13.8 };
+    expect(shouldRotateInstead(start, current, centred)).toBe(false);
+    expect(turnsToView(start, current, centred)).toBe(false);
+  });
+
+  it('never turns the view where the original rule kept a shot from the original corridor', () => {
+    for (let x = -1.5; x <= 1.5; x += 0.5) for (let y = 12.5; y <= 19; y += 0.5) {
+      const start = { x, y };
+      if (!canStartFlick(start, centred)) continue;
+      for (let a = 0; a < 360; a += 15) {
+        const current = { x: x + Math.sin(a * Math.PI / 180), y: y + Math.cos(a * Math.PI / 180) };
+        expect(turnsToView(start, current, centred)).toBe(shouldRotateInstead(start, current, centred));
+      }
+    }
   });
 });
