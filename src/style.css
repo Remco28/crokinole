@@ -340,3 +340,24 @@ body[data-theme=light] button:focus-visible,body[data-theme=light] select:focus-
 body[data-theme=light] #settings .dialog-top{background:#fffdf7}
 #settings details.how-to-play{margin:4px 0 6px;padding:12px 0 14px;border-bottom:1px solid #455044}body[data-theme=light] #settings details.how-to-play{border-bottom-color:#c9c9be}
 #settings-note{margin:6px 0 14px}
+/* Live round score: an "On board" line in each card, a gold "+N" beside the
+   match score for what the side would add if the round ended now, and on wide
+   screens the ring-by-ring table for the round so far. */
+#scoreboard .match-total .pending{align-self:center;font-size:12px;font-weight:700;line-height:1.35;color:#e4cb93;background:#3a3120;border:1px solid #5b4a26;border-radius:99px;padding:0 7px;font-variant-numeric:tabular-nums}
+#scoreboard .score-live{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:#a5afa7}
+#scoreboard .score-live b{font-weight:600;color:#ecebdf;font-variant-numeric:tabular-nums}
+body[data-theme=light] #scoreboard .match-total .pending{color:#7a5a12;background:#f7efda;border-color:#e3d2a6}
+body[data-theme=light] #scoreboard .score-live{color:#5c625b}
+body[data-theme=light] #scoreboard .score-live b{color:#292b26}
+#live-round{display:none}
+@media(min-width:900px){
+  #live-round:not([hidden]){display:block;border:1px solid #48504a;border-radius:12px;padding:12px 10px;background:#202925}
+  #live-round h2{font-size:14px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:baseline}
+  #live-round h2 small{font:400 11px 'DM Sans',sans-serif;color:#a5afa7}
+  #live-round table{width:100%;border-collapse:collapse;font-size:11px;text-align:right;font-variant-numeric:tabular-nums}
+  #live-round th:first-child{text-align:left}#live-round th,#live-round td{padding:5px 3px}#live-round thead{color:#abb7ad}
+  #live-round tbody tr{border-top:1px solid #38433c}#live-round p{font-size:11px;margin:8px 0 0}
+  body[data-theme=light] #live-round:not([hidden]){background:#fffdf7;border-color:#b7b5aa}
+  body[data-theme=light] #live-round thead,body[data-theme=light] #live-round h2 small{color:#5c625b}
+  body[data-theme=light] #live-round tbody tr{border-color:#d8d5ca}
+}

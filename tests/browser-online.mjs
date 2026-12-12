@@ -175,6 +175,12 @@ try {
   assert.deepEqual(board((await guest.kept()).match), board((await host.kept()).match), 'Both devices agree after Blue shoots');
   assert.equal((await host.kept()).match.used.join(), '1,1');
   console.log('Boards agree after Blue\'s shot');
+  // Online tables always show the live round score, worked out on each device
+  // from the same synced board, so both show the same figures.
+  const liveOf = `[...document.querySelectorAll('#scoreboard .score-live b')].map(b => b.textContent).join()`;
+  await host.until(`${liveOf}.length > 0`, 10); await guest.until(`${liveOf}.length > 0`, 10);
+  assert.equal(await guest.evaluate(liveOf), await host.evaluate(liveOf), 'Both devices show the same live round score');
+  console.log('Live round score agrees:', await host.evaluate(liveOf));
 
   // The guest reloads: it picks the match up from its own save and reconnects.
   await guest.evaluate('window.__oldDocument=true'); await guest.call('Page.reload', { ignoreCache: true });

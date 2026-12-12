@@ -172,8 +172,6 @@ export function createScene(canvas: HTMLCanvasElement) {
 
   // Playing surface with line layer drawn on canvas texture.
   // Sharp cylinder edge; textured top, plain wood-tone side + bottom.
-  // Faint 15 / 10 / 5 printed in each scoring band, readable from every seat.
-  let ringNumbers = true, surfaceSkin = 'maple', surfaceArt: HTMLImageElement | undefined;
   const surfaceTex = makeSurfaceTexture();
   const surfaceSideMat = new THREE.MeshStandardMaterial({ color: '#8a5a24', roughness: 0.6 });
   const surfaceTopMat = new THREE.MeshStandardMaterial({ map: surfaceTex, roughness: 0.35, metalness: 0.05 });
@@ -619,27 +617,6 @@ export function createScene(canvas: HTMLCanvasElement) {
       ctx.lineTo(cx + Math.cos(a) * toPx(BOARD.ring5), cx + Math.sin(a) * toPx(BOARD.ring5));
       ctx.stroke();
     }
-    if (ringNumbers) {
-      ctx.save();
-      ctx.shadowBlur = 0; ctx.fillStyle = ctx.strokeStyle; ctx.globalAlpha = art ? 0.8 : 0.6;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (let seat = 0; seat < 4; seat++) {
-        // Beside each player's lane, so a shot straight in does not cross a number.
-        const along = seat * Math.PI / 2 + Math.PI / 8;
-        for (const [value, r, size] of [[15, 2.45, 0.9], [10, 6, 1.2], [5, 10, 1.2]] as const) {
-          const bx = Math.sin(along) * r, by = Math.cos(along) * r;
-          ctx.save();
-          // The top's UVs put board +y at the canvas top, so the canvas is seen
-          // reflected: board (x, y) is canvas (x, -y). Undo the reflection per
-          // glyph, then turn it level to the seat whose lane it sits beside.
-          ctx.translate(cx + toPx(bx), cx - toPx(by)); ctx.rotate(seat * Math.PI / 2); ctx.scale(1, -1);
-          ctx.font = `700 ${toPx(size)}px Manrope, 'DM Sans', sans-serif`;
-          ctx.fillText(String(value), 0, 0);
-          ctx.restore();
-        }
-      }
-      ctx.restore();
-    }
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
@@ -761,13 +738,8 @@ export function createScene(canvas: HTMLCanvasElement) {
     // against a real eye height instead of a fraction of the tilt range.
     getSeatView: () => ({ polar: polarTarget, distance: camDist }),
     setSkin: (skin: string, art?: HTMLImageElement) => {
-      artworkPegCollars.visible = !!art; surfaceSkin = skin; surfaceArt = art;
+      artworkPegCollars.visible = !!art;
       surfaceTopMat.map?.dispose(); surfaceTopMat.map = makeSurfaceTexture(skin, art); surfaceTopMat.needsUpdate = true;
-    },
-    setRingNumbers: (on: boolean) => {
-      if (on === ringNumbers) return;
-      ringNumbers = on;
-      surfaceTopMat.map?.dispose(); surfaceTopMat.map = makeSurfaceTexture(surfaceSkin, surfaceArt); surfaceTopMat.needsUpdate = true;
     },
     setYawTarget: (radians: number) => {
       // Travel to the next player's side by the shortest route, then constrain

@@ -75,9 +75,15 @@ turning the view far round, aim the swipe at the disc). A
 stroke that starts in the original corridor behind the disc keeps the original
 rule for when it becomes a view drag (`STRAIGHT_SWIPES` in
 `src/game/flick-start.ts` turns all of this off).
-Faint 15, 10 and 5 values are printed in the scoring rings; **Settings → Ring
-values on the board** hides them. A 20 is announced when it drops, and a foul's
+A 20 is announced when it drops, and a foul's
 reason stays on screen into the next player's turn.
+
+The match score changes only at the end of a round, as at a real board. Online
+tables also show a **live round score**: each card has an "On board" count and
+a gold "+N" for what that side would add if the round ended now, counted after
+each shot with the end-of-round scoring (`src/game/live-score.ts`). Wide screens
+add the ring-by-ring table for the round so far. Pass-and-play games can turn it
+on in **Settings → Live round score**.
 
 Tap the painted shooting line to move your disc, including small adjustments
 beside its current position. The shot clock is off by

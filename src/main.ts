@@ -3,6 +3,7 @@ import { setupDiscSettings } from './disc-settings';
 import { BoardSound } from './audio/sound';
 import { appendFlickContactSample, finalizeFlickContact, releaseShot, updateFlickContact, type FlickContact } from './game/flick';
 import { startsFlick, turnsToView } from './game/flick-start';
+import { liveRound, type LiveRound } from './game/live-score';
 import { pointerMoveSamples } from './game/pointer';
 import { createScene, SHOT_VIEW, TILT, isSeated, nearestStop, type CameraStop } from './render/scene';
 import { makeDisc, moving, step, type Disc, type Shot } from './sim/physics';
@@ -35,7 +36,7 @@ const sound = new BoardSound();
 // it follows the window, including a turn into portrait.
 const defaultZoom = () => window.innerWidth < 600 && window.innerHeight > window.innerWidth ? 1 : 1.2;
 let zoomChosen = false;
-let volume = 0.65, muted = false, tilt: number = TILT.overview, zoom = defaultZoom(), theme: 'light' | 'dark' = 'light', activeDiscHighlight = true, ringNumbers = true, invertDrag = false, finalCountdown = true, shotCamera: ShotCamera = 'follow', tubePref: TubePref = 'on';
+let volume = 0.65, muted = false, tilt: number = TILT.overview, zoom = defaultZoom(), theme: 'light' | 'dark' = 'light', activeDiscHighlight = true, liveScore = false, invertDrag = false, finalCountdown = true, shotCamera: ShotCamera = 'follow', tubePref: TubePref = 'on';
 let tubeStore: TubeAngleStore = {};
 const smallScreen = window.matchMedia(SMALL_SCREEN_QUERY);
 const clampZoom = (value: number) => Math.max(0.75, Math.min(SHOT_VIEW.maxZoom, value));
@@ -60,7 +61,7 @@ try {
   if (prefs.zoomChosen === true && typeof prefs.zoom === 'number' && Number.isFinite(prefs.zoom)) { zoom = clampZoom(prefs.zoom); zoomChosen = true; }
   muted = prefs.muted === true;
   if (typeof prefs.activeDiscHighlight === 'boolean') activeDiscHighlight = prefs.activeDiscHighlight;
-  if (typeof prefs.ringNumbers === 'boolean') ringNumbers = prefs.ringNumbers;
+  if (typeof prefs.liveScore === 'boolean') liveScore = prefs.liveScore;
   if (typeof prefs.tilt === 'number' && Number.isFinite(prefs.tilt)) tilt = Math.max(TILT.min, Math.min(TILT.max, prefs.tilt * Math.PI / 180));
   else if (prefs.view === 'seated') tilt = TILT.table;
   if (typeof prefs.invertDrag === 'boolean') invertDrag = prefs.invertDrag;
@@ -82,8 +83,7 @@ function tablePreferences() {
   $<HTMLInputElement>('theme-toggle').checked = theme === 'dark';
   $<HTMLInputElement>('active-disc-highlight').checked = activeDiscHighlight;
   scene?.setActiveDiscHighlight(activeDiscHighlight);
-  $<HTMLInputElement>('ring-numbers').checked = ringNumbers;
-  scene?.setRingNumbers(ringNumbers);
+  $<HTMLInputElement>('live-score').checked = liveScore;
   scene?.setInvertVerticalDrag(invertDrag);
   $<HTMLInputElement>('invert-drag').checked = invertDrag;
   $<HTMLInputElement>('final-countdown').checked = finalCountdown;
@@ -92,18 +92,20 @@ function tablePreferences() {
   if (scene) tilt = scene.getTilt();
   // view is kept for older builds that only know standing and seated.
   const view = tilt >= TILT.table - 0.01 ? 'seated' : 'standing', tiltDegrees = Math.round(tilt * 1800 / Math.PI) / 10;
-  try { localStorage.setItem('crokinole-table', JSON.stringify({ volume, muted, view, tilt: tiltDegrees, zoom: zoomChosen ? zoom : undefined, zoomChosen, theme, activeDiscHighlight, ringNumbers, invertDrag, finalCountdown, shotCamera, tubes: tubePref, tubeAngles: tubeStore })); } catch { /* optional */ }
+  try { localStorage.setItem('crokinole-table', JSON.stringify({ volume, muted, view, tilt: tiltDegrees, zoom: zoomChosen ? zoom : undefined, zoomChosen, theme, activeDiscHighlight, liveScore, invertDrag, finalCountdown, shotCamera, tubes: tubePref, tubeAngles: tubeStore })); } catch { /* optional */ }
 }
 const activeDiscHighlightSetting = document.createElement('label');
 activeDiscHighlightSetting.className = 'theme-setting';
 activeDiscHighlightSetting.innerHTML = '<input id="active-disc-highlight" type="checkbox" checked><span>Blink active disc<small>Two quick flashes each turn, then a thin outline. Turn off for a natural board.</small></span>';
 $('theme-toggle').parentElement!.after(activeDiscHighlightSetting);
-const ringNumbersSetting = document.createElement('label');
-ringNumbersSetting.className = 'theme-setting';
-ringNumbersSetting.innerHTML = '<input id="ring-numbers" type="checkbox" checked><span>Ring values on the board<small>Faint 15, 10 and 5 in each scoring ring. Turn off for a plain board.</small></span>';
-activeDiscHighlightSetting.after(ringNumbersSetting);
-$<HTMLInputElement>('ring-numbers').addEventListener('change', e => {
-  ringNumbers = (e.target as HTMLInputElement).checked; tablePreferences();
+// Real crokinole is only counted at the end of a round, so pass-and-play keeps
+// that unless asked; online tables always show the running count.
+const liveScoreSetting = document.createElement('label');
+liveScoreSetting.className = 'theme-setting';
+liveScoreSetting.innerHTML = '<input id="live-score" type="checkbox"><span>Live round score<small>Shows what each side has on the board after every shot. Always on at online tables.</small></span>';
+activeDiscHighlightSetting.after(liveScoreSetting);
+$<HTMLInputElement>('live-score').addEventListener('change', e => {
+  liveScore = (e.target as HTMLInputElement).checked; tablePreferences(); hud();
 });
 async function unlockSound() {
   if (paused) return;
@@ -158,6 +160,7 @@ setupDiscSettings(scene);
 let mode: Mode = 'duel', player = 0, round = 1, id = 0;
 let format: MatchFormat = CLASSIC, game = 1, gamesWon: number[] = [0, 0];
 let discs: Disc[] = [], scores = [0, 0], used = [0, 0], phase: Phase = 'pass';
+let live: LiveRound | null = null;
 let restored = false, winnerDismissed = false;
 const canInspectBoard = () => phase === 'pass' || phase === 'round' || (phase === 'won' && winnerDismissed);
 let review: ShotReview | null = null, roundResult: RoundResult | null = null;
@@ -293,14 +296,32 @@ function hud() {
   scoreboard.dataset.expanded = String(scoreboardExpanded);
   scoreboard.style.setProperty('--sides', String(scores.length));
   $('score-details').setAttribute('aria-expanded', String(scoreboardExpanded));
+  // Counted between shots only: while discs move or a shot is reviewed, the
+  // last settled count stays up.
+  const showLive = !roundResult && (online() || liveScore);
+  if (!showLive) live = null;
+  else if (phase === 'pass' || !live) live = liveRound(discs, mode, format);
+  const anyPlayed = used.some(n => n > 0);
   scoreboard.innerHTML = scores.map((score, i) => {
+    const onBoard = showLive && live ? live.onBoard[i] ?? 0 : null;
+    const pending = showLive && live && mode !== 'ffa' && anyPlayed ? live.pending[i] ?? 0 : 0;
     const yours = online() && Array.from({ length: count() }, (_, p) => p).some(p => side(p) === i && isMine(p));
     const twenties = discs.filter(d => side(d.owner) === i && d.state === 'sunk').length;
     const played = mode === 'teams' ? used.filter((_, p) => side(p) === i).reduce((a, b) => a + b, 0) : used[i];
     // Between rounds nobody is shooting, so no card is marked as the current turn.
     const current = side(player) === i && !roundResult;
-    return `<button type="button" class="score ${current ? 'active' : ''}" data-score-card="${i}" aria-expanded="${scoreboardExpanded}" aria-label="${label(i)}${yours ? ' (you)' : ''}, ${score} match points${current ? ', current turn' : ''}. ${scoreboardExpanded ? 'Hide' : 'Show'} details" style="--player:${colors[i]}"><span class="score-identity"><span class="dot"></span><span class="name">${label(i)}${yours ? ' · you' : ''}</span></span><span class="match-total"><strong>${score}</strong><small>pts</small></span><span class="score-stats"><small><span>Twenties</span><b>${twenties}</b></small><small><span>Played</span><b>${played} / ${discsPerSide(mode, format)}</b></small>${format.games === 3 ? `<small><span>Games won</span><b>${gamesWon[i]}</b></small>` : ''}</span></button>`;
+    return `<button type="button" class="score ${current ? 'active' : ''}" data-score-card="${i}" aria-expanded="${scoreboardExpanded}" aria-label="${label(i)}${yours ? ' (you)' : ''}, ${score} match points${current ? ', current turn' : ''}${onBoard !== null ? `, ${onBoard} on the board this round${pending ? `, would add ${pending}` : ''}` : ''}. ${scoreboardExpanded ? 'Hide' : 'Show'} details" style="--player:${colors[i]}"><span class="score-identity"><span class="dot"></span><span class="name">${label(i)}${yours ? ' · you' : ''}</span></span><span class="match-total"><strong>${score}</strong><small>pts</small>${pending ? `<span class="pending" title="What ${label(i)} would add if the round ended now">+${pending}</span>` : ''}</span>${onBoard !== null ? `<span class="score-live"><span>On board</span><b>${onBoard}</b></span>` : ''}<span class="score-stats"><small><span>Twenties</span><b>${twenties}</b></small><small><span>Played</span><b>${played} / ${discsPerSide(mode, format)}</b></small>${format.games === 3 ? `<small><span>Games won</span><b>${gamesWon[i]}</b></small>` : ''}</span></button>`;
   }).join('');
+  const liveTable = $('live-round');
+  liveTable.hidden = !showLive || !live;
+  if (showLive && live) {
+    const leader = live.pending.findIndex(n => n > 0);
+    const note = mode === 'ffa' ? 'Each player would add their own total.'
+      : !anyPlayed ? 'Nothing on the board yet.'
+      : format.scoring === 'tournament' ? (live.pending[0] === live.pending[1] ? 'Level: each side would take 1 round point.' : `${label(leader)} would take 2 round points.`)
+      : leader < 0 ? 'Level: nobody would add points.' : `If the round ended now, ${label(leader)} would add ${live.pending[leader]}.`;
+    liveTable.innerHTML = `<h2>This round, live <small>after each shot</small></h2><table><thead><tr><th scope="col">Side</th><th scope="col">20s</th><th scope="col">15s</th><th scope="col">10s</th><th scope="col">5s</th><th scope="col">Total</th></tr></thead><tbody>${live.sides.map((row, i) => `<tr><th scope="row">${label(i)}</th><td>${row.twenties}</td><td>${row.fifteens}</td><td>${row.tens}</td><td>${row.fives}</td><td>${row.total}</td></tr>`).join('')}</tbody></table><p>${note}</p>`;
+  }
   $('round-label').textContent = roundLabel();
   assignDitchSlots(discs);
   scene.syncDiscs(discs, review);
