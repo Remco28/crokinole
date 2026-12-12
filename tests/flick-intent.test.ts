@@ -6,6 +6,7 @@ import { DISC } from '../src/sim/constants';
 import * as flick from '../src/game/flick';
 import * as pointerHelpers from '../src/game/pointer';
 import { appendFlickContactSample, finalizeFlickContact, releaseShot, type FlickContact, type FlickSample, updateFlickContact } from '../src/game/flick';
+import { startsFlick, turnsToView } from '../src/game/flick-start';
 
 const disc = { x: 0, y: 12 };
 const heading = (p: { x: number; y: number }) => Math.atan2(p.x, -p.y) * 180 / Math.PI;
@@ -261,7 +262,7 @@ function route(samples: FlickSample[], coalesced: boolean) {
     tubeGrab: () => false, tubeMove: () => false, tubeRelease: () => false,
     practice: false, practiceLog: null, beginLog: () => ({}),
     // Offline play: this device shoots every turn and nothing is sent.
-    myTurn: () => true, table: null, remoteShot: false,
+    myTurn: () => true, table: null, remoteShot: false, startsFlick, turnsToView,
     paused: false, flickSpeedScale: () => 1, inward: () => ({ x: 0, y: -1 }), isSeated: () => true, sitDown: () => {}, settings: { open: false }, phase: 'pass', readyAt: 0, performance: { now: () => 1000 }, deadline: null,
     canvas: { clientWidth: 800, clientHeight: 800, addEventListener: (name: string, cb: (event: object) => void) => { handlers[name] = cb; }, setPointerCapture: () => {} },
     pointer: null, placementPointer: null, placementPress: { x: 0, y: 0 }, orbitPointer: null, orbitLast: { x: 0, y: 0 },

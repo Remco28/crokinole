@@ -1,7 +1,8 @@
 import { setupBoardArtwork } from './board-artwork';
 import { setupDiscSettings } from './disc-settings';
 import { BoardSound } from './audio/sound';
-import { appendFlickContactSample, canStartFlick, finalizeFlickContact, releaseShot, shouldRotateInstead, updateFlickContact, type FlickContact } from './game/flick';
+import { appendFlickContactSample, finalizeFlickContact, releaseShot, updateFlickContact, type FlickContact } from './game/flick';
+import { startsFlick, turnsToView } from './game/flick-start';
 import { pointerMoveSamples } from './game/pointer';
 import { createScene, SHOT_VIEW, TILT, isSeated, nearestStop, type CameraStop } from './render/scene';
 import { makeDisc, moving, step, type Disc, type Shot } from './sim/physics';
@@ -550,7 +551,7 @@ canvas.addEventListener('pointerdown', e => {
   }
   if (canInspectBoard() && !settings.open && (phase !== 'pass' || performance.now() >= readyAt) && orbitPointer === null && pointer === null && (e.pointerType === 'touch' || e.button === 0)) {
     const p = scene.boardPoint(e.clientX, e.clientY);
-    if (phase === 'pass' && staged && p && myTurn() && !scene.isViewMoving() && canStartFlick(p, staged)) {
+    if (phase === 'pass' && staged && p && myTurn() && !scene.isViewMoving() && startsFlick(p, staged)) {
       // A standing player reaching for the disc sits down; the next touch shoots.
       if (!isSeated(scene.getTargetLevel(), scene.getSeatView().polar, scene.getSeatView().distance)) { sitDown(); return; }
       pointer = e.pointerId; press = { x: e.clientX, y: e.clientY }; flickStart = p;
@@ -600,7 +601,7 @@ canvas.addEventListener('pointermove', e => {
     if (p) sampleFlick(p, sample.timeStamp);
   }
   const p = scene.boardPoint(e.clientX, e.clientY); if (!p) return;
-  if (!discCrossed && staged && shouldRotateInstead(flickStart, p, staged)) {
+  if (!discCrossed && staged && turnsToView(flickStart, p, staged)) {
     cancel(); orbitPointer = e.pointerId;
     scene.dragView((e.clientX - press.x) / canvas.clientWidth * Math.PI,
       (e.clientY - press.y) / canvas.clientHeight);

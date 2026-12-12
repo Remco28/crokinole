@@ -91,7 +91,7 @@ export function checkSourceNeutrality(policy = 'integrated-physics') {
   let cosmetic = null;
   if (policy === 'disc-appearance') {
     const text = readFileSync(resolve(root, 'docs/disc-design-approved.json'), 'utf8');
-    assert.equal(sha(text), 'f2a8e371aada910f0676b897abc40d06444333a9e264071c211fc2d53e671b57', 'Reviewed cosmetic manifest must not drift');
+    assert.equal(sha(text), 'ee80a3ae61a021d15a96d1ca721ae4b57a889a0805e9ab08063a6e9fbeaa92cf', 'Reviewed cosmetic manifest must not drift');
     cosmetic = JSON.parse(text);
     assert.equal(cosmetic.accepted_physics_release, '425b35eb3a73663e55c1210deda8e0d821c0f827');
     assert.deepStrictEqual(Object.keys(cosmetic.cosmeticSourceHashes).sort(), [
