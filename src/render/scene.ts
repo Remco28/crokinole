@@ -631,8 +631,8 @@ export function createScene(canvas: HTMLCanvasElement) {
           ctx.save();
           // The top's UVs put board +y at the canvas top, so the canvas is seen
           // reflected: board (x, y) is canvas (x, -y). Undo the reflection per
-          // glyph, then turn it to face the seat it sits beside.
-          ctx.translate(cx + toPx(bx), cx - toPx(by)); ctx.rotate(along); ctx.scale(1, -1);
+          // glyph, then turn it level to the seat whose lane it sits beside.
+          ctx.translate(cx + toPx(bx), cx - toPx(by)); ctx.rotate(seat * Math.PI / 2); ctx.scale(1, -1);
           ctx.font = `700 ${toPx(size)}px Manrope, 'DM Sans', sans-serif`;
           ctx.fillText(String(value), 0, 0);
           ctx.restore();

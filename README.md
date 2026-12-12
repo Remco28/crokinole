@@ -69,8 +69,9 @@ See [input findings](docs/physics/input-findings.md) for near-edge shot-detectio
 results, reusable diagnostic scripts, and the remaining separate physics issues.
 
 A swipe aimed at the disc from behind, up to 50° either side of straight in or
-of straight ahead from your seat, shoots, so a straight swipe up the screen
-works wherever you slide the disc along the line, quadrant ends included. A
+of straight ahead from your seat, shoots, so from the usual seated view a straight swipe up the screen works
+wherever you slide the disc along the line, quadrant ends included (after
+turning the view far round, aim the swipe at the disc). A
 stroke that starts in the original corridor behind the disc keeps the original
 rule for when it becomes a view drag (`STRAIGHT_SWIPES` in
 `src/game/flick-start.ts` turns all of this off).

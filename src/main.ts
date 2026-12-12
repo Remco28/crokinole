@@ -527,7 +527,9 @@ function touchDistance() {
 }
 function setZoom(value: number) {
   if (paused || !canInspectBoard() || pointer !== null || orbitPointer !== null || settings.open) return false;
-  zoom = clampZoom(value); zoomChosen = true; scene.setZoom(zoom); tablePreferences();
+  const next = clampZoom(value);
+  if (Math.abs(next - zoom) < 1e-6) return false;
+  zoom = next; zoomChosen = true; scene.setZoom(zoom); tablePreferences();
   return true;
 }
 window.addEventListener('resize', () => {
@@ -536,7 +538,8 @@ window.addEventListener('resize', () => {
 });
 // A mouse wheel (or a trackpad pinch, which arrives as a wheel with Ctrl)
 // zooms like a two-finger pinch.
-// Only a wheel that zooms is kept from the page, so a short window still scrolls.
+// Only a wheel that changes the zoom is kept from the page, so a short window
+// still scrolls.
 canvas.addEventListener('wheel', e => {
   const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
   if (setZoom(zoom * Math.exp(-Math.max(-200, Math.min(200, step)) * (e.ctrlKey ? 0.01 : 0.0015)))) e.preventDefault();
