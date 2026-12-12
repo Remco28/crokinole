@@ -68,9 +68,16 @@ save compatibility, tuning details, and the GitHub Pages playtest deployment.
 See [input findings](docs/physics/input-findings.md) for near-edge shot-detection
 results, reusable diagnostic scripts, and the remaining separate physics issues.
 
+A swipe aimed at the disc from behind, up to 50° either side of straight in,
+shoots, so a straight swipe up the screen works after you slide the disc along
+the line (`STRAIGHT_SWIPES` in `src/game/flick-start.ts` turns this off).
+Faint 15, 10 and 5 values are printed in the scoring rings; **Settings → Ring
+values on the board** hides them. A 20 is announced when it drops, and a foul's
+reason stays on screen into the next player's turn.
+
 Tap the painted shooting line to move your disc, including small adjustments
-beside its current position. The shot clock defaults to
-60 seconds; Settings offers 30 seconds or Off for subsequent turns. It starts
+beside its current position. The shot clock is off by
+default; Settings offers 30 or 60 seconds for subsequent turns. It starts
 at handover after the camera transition, includes view adjustment, and continues
 through settings, background tabs, and unpaused reloads. Expiry forfeits one shot and
 moves the unplayed disc to the ditch. Shot reviews and round summaries are untimed.
@@ -143,7 +150,8 @@ slides along the stool toward your end of the shooting line and perches on the
 edge for shots from the quadrant lines. A shot gesture holds the camera
 steady until release; camera transitions finish before accepting a flick.
 
-Two-finger pinch adjusts zoom. Handover preserves your zoom. Pinching cancels a view
+Two-finger pinch, or the mouse wheel on a computer, adjusts zoom. Phones start a
+little further back so the whole rim fits. Handover preserves your zoom. Pinching cancels a view
 drag or shot attempt.
 
 Pinching in past the default during your turn moves into the shooter view: the

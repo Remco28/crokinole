@@ -62,7 +62,7 @@ export const STEPS: TutorialStep[] = [
   },
   {
     title: 'Look around',
-    body: 'Drag the board to look around and pinch to zoom. You shoot while seated, so touch your disc if you are standing. The camera button resets your view.',
+    body: 'Drag the board to look around, and pinch (or use the mouse wheel) to zoom. You shoot while seated, so touch your disc if you are standing. The person button at the top left puts the view back.',
     art: svg(`${board(100, 68, 40)}${arcArrow(100, 68, 52, 215, 325, true)}`),
   },
 ];
@@ -72,8 +72,11 @@ export const stepBy = (index: number, delta: number, length = STEPS.length) => M
 // A first visit has no saved table, match or tutorial flag in this browser.
 export const TUTORIAL_KEY = 'crokinole-tutorial';
 const STORED_KEYS = [TUTORIAL_KEY, 'crokinole-table', 'crokinole-match-spin-v2', 'crokinole-match'];
+// A tutorial opened but never finished or skipped (the page reloaded part-way,
+// for example when a phone dropped the tab) is shown again.
+const UNFINISHED = 'open';
 export function isFreshVisit(storage: Pick<Storage, 'getItem'>): boolean {
-  try { return STORED_KEYS.every(key => storage.getItem(key) === null); } catch { return false; }
+  try { return storage.getItem(TUTORIAL_KEY) === UNFINISHED || STORED_KEYS.every(key => storage.getItem(key) === null); } catch { return false; }
 }
 // A swipe of at least this many pixels, mostly horizontal, turns the page.
 export function swipeDelta(dx: number, dy: number, threshold = 40): -1 | 0 | 1 {
@@ -114,7 +117,10 @@ export function setupTutorial(hooks: { onOpen?: () => void; onClose?: () => void
     try { localStorage.setItem(TUTORIAL_KEY, '1'); } catch { /* optional */ }
     hooks.onClose?.();
   }
-  function open() { if (dialog.open) return; index = 0; render(); active = true; hooks.onOpen?.(); dialog.showModal(); $('tutorial-next').focus(); }
+  function open() {
+    if (dialog.open) return;
+    try { if (localStorage.getItem(TUTORIAL_KEY) === null) localStorage.setItem(TUTORIAL_KEY, UNFINISHED); } catch { /* optional */ }
+    index = 0; render(); active = true; hooks.onOpen?.(); dialog.showModal(); $('tutorial-next').focus(); }
   const close = () => { finish(); if (dialog.open) dialog.close(); };
   $('tutorial-skip').addEventListener('click', close);
   $('tutorial-back').addEventListener('click', () => go(-1));

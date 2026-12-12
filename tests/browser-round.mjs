@@ -48,6 +48,9 @@ try {
   }
   async function reload() { await evaluate('window.__oldDocument=true'); await call('Page.reload', { ignoreCache: true }); await until('!window.__oldDocument && !!document.getElementById("artwork-gallery") && document.querySelectorAll(".artwork-preview").length === 4 && !document.getElementById("use-finish").disabled'); }
   await call('Page.enable');
+  // The first-run tutorial (open on this fresh profile) counts as seen; an
+  // unfinished one now comes back after a reload and would hold the game.
+  await until('!!document.getElementById("tutorial")'); await evaluate("localStorage.setItem('crokinole-tutorial','1')");
   async function restoreMatch(match) {
     const { identifier } = await call('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('crokinole-match-spin-v2', ${JSON.stringify(JSON.stringify(match))})` });
     try { await reload(); } finally { await call('Page.removeScriptToEvaluateOnNewDocument', { identifier }); }

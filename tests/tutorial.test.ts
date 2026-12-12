@@ -22,6 +22,9 @@ describe('first visit', () => {
     expect(isFreshVisit(storage({ 'crokinole-table': '{}' }))).toBe(false);
     expect(isFreshVisit(storage({ 'crokinole-match-spin-v2': '{}' }))).toBe(false);
   });
+  it('shows again after a reload part-way through, until finished or skipped', () => {
+    expect(isFreshVisit(storage({ [TUTORIAL_KEY]: 'open', 'crokinole-table': '{}', 'crokinole-match-spin-v2': '{}' }))).toBe(true);
+  });
   it('treats unreadable storage as not a first visit', () => {
     expect(isFreshVisit({ getItem: () => { throw new Error('blocked'); } })).toBe(false);
   });

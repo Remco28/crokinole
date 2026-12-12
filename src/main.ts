@@ -29,8 +29,9 @@ const settings = $<HTMLDialogElement>('settings');
 const pauseDialog = $<HTMLDialogElement>('pause-dialog');
 let paused = false, pausedRemaining: number | null = null;
 const sound = new BoardSound();
-const DEFAULT_ZOOM = 1.2;
-let volume = 0.65, muted = false, tilt: number = TILT.overview, zoom = DEFAULT_ZOOM, theme: 'light' | 'dark' = 'light', activeDiscHighlight = true, invertDrag = false, finalCountdown = true, shotCamera: ShotCamera = 'follow', tubePref: TubePref = 'on';
+// A portrait phone starts a little further back so the whole rim fits its width.
+const DEFAULT_ZOOM = window.innerWidth < 600 && window.innerHeight > window.innerWidth ? 1 : 1.2;
+let volume = 0.65, muted = false, tilt: number = TILT.overview, zoom = DEFAULT_ZOOM, theme: 'light' | 'dark' = 'light', activeDiscHighlight = true, ringNumbers = true, invertDrag = false, finalCountdown = true, shotCamera: ShotCamera = 'follow', tubePref: TubePref = 'on';
 let tubeStore: TubeAngleStore = {};
 const smallScreen = window.matchMedia(SMALL_SCREEN_QUERY);
 const clampZoom = (value: number) => Math.max(0.75, Math.min(SHOT_VIEW.maxZoom, value));
@@ -55,6 +56,7 @@ try {
   if (typeof prefs.zoom === 'number' && Number.isFinite(prefs.zoom)) zoom = clampZoom(prefs.zoom);
   muted = prefs.muted === true;
   if (typeof prefs.activeDiscHighlight === 'boolean') activeDiscHighlight = prefs.activeDiscHighlight;
+  if (typeof prefs.ringNumbers === 'boolean') ringNumbers = prefs.ringNumbers;
   if (typeof prefs.tilt === 'number' && Number.isFinite(prefs.tilt)) tilt = Math.max(TILT.min, Math.min(TILT.max, prefs.tilt * Math.PI / 180));
   else if (prefs.view === 'seated') tilt = TILT.table;
   if (typeof prefs.invertDrag === 'boolean') invertDrag = prefs.invertDrag;
@@ -76,6 +78,8 @@ function tablePreferences() {
   $<HTMLInputElement>('theme-toggle').checked = theme === 'dark';
   $<HTMLInputElement>('active-disc-highlight').checked = activeDiscHighlight;
   scene?.setActiveDiscHighlight(activeDiscHighlight);
+  $<HTMLInputElement>('ring-numbers').checked = ringNumbers;
+  scene?.setRingNumbers(ringNumbers);
   scene?.setInvertVerticalDrag(invertDrag);
   $<HTMLInputElement>('invert-drag').checked = invertDrag;
   $<HTMLInputElement>('final-countdown').checked = finalCountdown;
@@ -84,12 +88,19 @@ function tablePreferences() {
   if (scene) tilt = scene.getTilt();
   // view is kept for older builds that only know standing and seated.
   const view = tilt >= TILT.table - 0.01 ? 'seated' : 'standing', tiltDegrees = Math.round(tilt * 1800 / Math.PI) / 10;
-  try { localStorage.setItem('crokinole-table', JSON.stringify({ volume, muted, view, tilt: tiltDegrees, zoom, theme, activeDiscHighlight, invertDrag, finalCountdown, shotCamera, tubes: tubePref, tubeAngles: tubeStore })); } catch { /* optional */ }
+  try { localStorage.setItem('crokinole-table', JSON.stringify({ volume, muted, view, tilt: tiltDegrees, zoom, theme, activeDiscHighlight, ringNumbers, invertDrag, finalCountdown, shotCamera, tubes: tubePref, tubeAngles: tubeStore })); } catch { /* optional */ }
 }
 const activeDiscHighlightSetting = document.createElement('label');
 activeDiscHighlightSetting.className = 'theme-setting';
 activeDiscHighlightSetting.innerHTML = '<input id="active-disc-highlight" type="checkbox" checked><span>Blink active disc<small>Two quick flashes each turn, then a thin outline. Turn off for a natural board.</small></span>';
 $('theme-toggle').parentElement!.after(activeDiscHighlightSetting);
+const ringNumbersSetting = document.createElement('label');
+ringNumbersSetting.className = 'theme-setting';
+ringNumbersSetting.innerHTML = '<input id="ring-numbers" type="checkbox" checked><span>Ring values on the board<small>Faint 15, 10 and 5 in each scoring ring. Turn off for a plain board.</small></span>';
+activeDiscHighlightSetting.after(ringNumbersSetting);
+$<HTMLInputElement>('ring-numbers').addEventListener('change', e => {
+  ringNumbers = (e.target as HTMLInputElement).checked; tablePreferences();
+});
 async function unlockSound() {
   if (paused) return;
   await sound.unlock();
@@ -282,7 +293,9 @@ function hud() {
     const yours = online() && Array.from({ length: count() }, (_, p) => p).some(p => side(p) === i && isMine(p));
     const twenties = discs.filter(d => side(d.owner) === i && d.state === 'sunk').length;
     const played = mode === 'teams' ? used.filter((_, p) => side(p) === i).reduce((a, b) => a + b, 0) : used[i];
-    return `<button type="button" class="score ${side(player) === i ? 'active' : ''}" data-score-card="${i}" aria-expanded="${scoreboardExpanded}" aria-label="${label(i)}, ${score} match points${side(player) === i ? ', current turn' : ''}. ${scoreboardExpanded ? 'Hide' : 'Show'} details" style="--player:${colors[i]}"><span class="score-identity"><span class="dot"></span><span class="name">${label(i)}${yours ? ' · you' : ''}</span></span><span class="match-total"><strong>${score}</strong><small>pts</small></span><span class="score-stats"><small><span>Twenties</span><b>${twenties}</b></small><small><span>Played</span><b>${played} / ${discsPerSide(mode, format)}</b></small>${format.games === 3 ? `<small><span>Games won</span><b>${gamesWon[i]}</b></small>` : ''}</span></button>`;
+    // Between rounds nobody is shooting, so no card is marked as the current turn.
+    const current = side(player) === i && !roundResult;
+    return `<button type="button" class="score ${current ? 'active' : ''}" data-score-card="${i}" aria-expanded="${scoreboardExpanded}" aria-label="${label(i)}${yours ? ' (you)' : ''}, ${score} match points${current ? ', current turn' : ''}. ${scoreboardExpanded ? 'Hide' : 'Show'} details" style="--player:${colors[i]}"><span class="score-identity"><span class="dot"></span><span class="name">${label(i)}${yours ? ' · you' : ''}</span></span><span class="match-total"><strong>${score}</strong><small>pts</small></span><span class="score-stats"><small><span>Twenties</span><b>${twenties}</b></small><small><span>Played</span><b>${played} / ${discsPerSide(mode, format)}</b></small>${format.games === 3 ? `<small><span>Games won</span><b>${gamesWon[i]}</b></small>` : ''}</span></button>`;
   }).join('');
   $('round-label').textContent = roundLabel();
   assignDitchSlots(discs);
@@ -308,7 +321,7 @@ $('round-summary').addEventListener('click', event => {
   if (!(event.target as HTMLElement).closest('.round-board-toggle')) return;
   roundBoardFocus = !roundBoardFocus; hud();
 });
-function pass(message = '', restoreClock = false) {
+function pass(message = '', restoreClock = false, note = '') {
   // Practice has no review pause, so its glide ends when the next flick starts.
   if (!practice) scene.setFocus(null);
   scene.highlightDisc(null);
@@ -329,6 +342,7 @@ function pass(message = '', restoreClock = false) {
   const turn = !online() ? `It's ${names[player]}'s turn` : myTurn() ? `Your turn · ${names[player]}` : `${names[player]}'s turn`;
   banner.textContent = practice ? `Practice · ${names[player]}` : `${message ? message + ' · ' : ''}${turn}`;
   hint.textContent = practice ? 'Shoot freely; nothing is scored. Switch side to place a target in the other color.'
+    : note ? note
     : myTurn() ? 'Tap the shooting line to move your disc. Drag elsewhere to look around; flick through your disc to shoot.'
     : `Waiting for ${names[player]} to shoot. Drag to look around.`;
   next.hidden = true; scene.highlightDisc(staged.id); hud(); save();
@@ -511,6 +525,13 @@ function setZoom(value: number) {
   if (paused || !canInspectBoard() || pointer !== null || orbitPointer !== null || settings.open) return;
   zoom = clampZoom(value); scene.setZoom(zoom); tablePreferences();
 }
+// A mouse wheel (or a trackpad pinch, which arrives as a wheel with Ctrl)
+// zooms like a two-finger pinch.
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  setZoom(zoom * Math.exp(-Math.max(-200, Math.min(200, step)) * (e.ctrlKey ? 0.01 : 0.0015)));
+}, { passive: false });
 // Tubes slide around the rim by dragging them. A drag that starts on a tube
 // moves only the tube, never the camera or a flick.
 let tubePointer: number | null = null, tubeSide = 0;
@@ -733,11 +754,24 @@ function expireShot() {
 function reviewMessage() {
   if (!review) return;
   const { verdict, removed } = review;
-  banner.textContent = verdict.valid ? 'Shot complete' : 'Foul';
-  const reason = verdict.reason === 'opponent-missed' ? 'No opponent disc hit.' : verdict.reason === 'inner-ring-missed' ? 'No involved disc finished in the inner ring or twenty hole.' : '';
-  const removal = removed.length ? `${removed.length} disc${removed.length === 1 ? '' : 's'} ${removed.length === 1 ? 'moves' : 'move'} to the ditch.` : 'Take a moment to see where everything landed.';
+  // Discs that dropped into the hole on this shot (earlier 20s are already cleared).
+  const twenties = verdict.valid ? discs.filter(d => d.state === 'sunk' && !d.holeCleared) : [];
+  banner.textContent = !verdict.valid ? 'Foul' : twenties.length ? `Twenty! · ${twenties.map(d => names[d.owner]).join(' and ')} scores 20` : 'Shot complete';
+  const reason = foulReason(verdict.reason);
+  const removal = removed.length ? `${removedText(removed)} ${removed.length === 1 ? 'goes' : 'go'} to the ditch.` : twenties.length ? `The 20 goes to the tube on the rim and counts at the end of the round.` : 'Take a moment to see where everything landed.';
   const revoked = verdict.revokedTwenties ? ` ${verdict.revokedTwenties} ${verdict.revokedTwenties === 1 ? 'twenty' : 'twenties'} cancelled.` : '';
   hint.textContent = `${reason} ${removal}${revoked}`.trim();
+}
+function foulReason(reason: string | null) {
+  return reason === 'opponent-missed' ? 'No opponent disc was hit.'
+    : reason === 'inner-ring-missed' ? 'With no opponent disc on the board, a disc in the shot must end touching or inside the 15 ring, or in the 20 hole.' : '';
+}
+// "1 Red disc", "2 Red discs", "1 Red and 1 Blue disc".
+function removedText(removed: { owner: number }[]) {
+  const counts = new Map<string, number>();
+  for (const d of removed) counts.set(names[d.owner], (counts.get(names[d.owner]) ?? 0) + 1);
+  const parts = [...counts].map(([name, n]) => `${n} ${name}`);
+  return `${parts.join(' and ')} disc${removed.length === 1 ? '' : 's'}`;
 }
 // A valid 20 is cleared from the hole into its tube at handover. While it falls
 // the view stays where it is; the turn moves on once the drop has been seen.
@@ -758,6 +792,7 @@ const canContinue = () => !online() || phase !== 'won' || tableHost;
 function finishReview() {
   if (awaitTubeDrop()) return;
   const valid = review!.verdict.valid;
+  const foulNote = valid ? '' : `${names[player]}'s foul: ${foulReason(review!.verdict.reason).replace(/^./, c => c.toLowerCase())}${review!.removed.length ? ` ${removedText(review!.removed)} went to the ditch.` : ''}`;
   review = null;
   if (used.every(n => n === allowance())) {
     // A 20 from the last shot goes to its tube, as at any other turn.
@@ -773,7 +808,7 @@ function finishReview() {
     hint.textContent = roundResult.sides.map((row, i) => `${label(i)} +${row.awarded}`).join(' · ');
     next.textContent = phase === 'won' ? 'Start a new game' : gameDone ? 'Next game' : 'Next round'; next.setAttribute('aria-label', next.textContent); next.dataset.mode = 'result'; next.hidden = !canContinue(); hud(); save();
     if (phase === 'won') $('inspect-board').focus({ preventScroll: true });
-  } else { player = (player + 1) % count(); pass(valid ? '' : 'Foul resolved'); }
+  } else { player = (player + 1) % count(); pass(valid ? '' : 'After a foul', false, foulNote); }
 }
 // The camera icon's figure stands, sits or leans for the current stop; tapping
 // it resets the view. The badge's cheek hovers while standing; seated, it slides toward the disc's end
@@ -825,9 +860,9 @@ let last = performance.now(), accumulator = 0, followPoint: { x: number; y: numb
 function tick(now: number) {
   if (paused) { last = now; requestAnimationFrame(tick); return; }
   $<HTMLButtonElement>('pause-button').disabled = phase === 'won' || practice || online();
-  const modeLabel = online() && !seats ? 'Online table' : practice ? (phase === 'pass' ? 'Practice · place and shoot' : 'Practice · shot in motion') : phase === 'pass' ? 'Place and shoot' : phase === 'moving' ? 'Shot in motion' : phase === 'review' ? 'Shot review' : phase === 'won' ? 'Game complete' : 'Round complete';
+  const modeLabel = online() && !seats ? 'Online table' : practice ? (phase === 'pass' ? 'Practice · place and shoot' : 'Practice · shot in motion') : phase === 'pass' ? (myTurn() ? 'Place and shoot' : 'Watching') : phase === 'moving' ? 'Shot in motion' : phase === 'review' ? 'Shot review' : phase === 'won' ? 'Game complete' : 'Round complete';
   if ($('board-mode').textContent !== modeLabel) $('board-mode').textContent = modeLabel;
-  canvas.parentElement!.dataset.mode = phase === 'pass' ? 'play' : 'view';
+  canvas.parentElement!.dataset.mode = phase === 'pass' && myTurn() ? 'play' : 'view';
   const seated = isSeated(scene.getTargetLevel(), scene.getSeatView().polar, scene.getSeatView().distance);
   const guidance = phase !== 'pass' ? '' : !myTurn() ? `${names[player]} is shooting · drag to look` : seated ? 'Tap line to place · drag to look · flick through disc to shoot'
     : 'Standing to look · touch your disc to sit down and shoot';
@@ -950,7 +985,7 @@ $('settings').querySelector('.new-match-settings')!.after(onlineSection);
 const onlineStatus = document.createElement('span');
 onlineStatus.id = 'online-status'; onlineStatus.hidden = true;
 $('board-status').append(onlineStatus);
-const tableLink = () => `${location.origin}${location.pathname}${tableHash(tableCode!)}`;
+const tableLink = () => tableCode ? `${location.origin}${location.pathname}${tableHash(tableCode)}` : '';
 function onlineUi() {
   const on = online();
   // At a table, the table comes first: a guest reads why the controls below are off.
@@ -974,8 +1009,8 @@ function onlineUi() {
   onlineStatus.textContent = `Online ${formatTableCode(tableCode!)} · ${status}`;
   onlineStatus.dataset.state = tableProblem || missing ? 'problem' : table && others > 0 ? 'ok' : 'waiting';
   $('online-note').textContent = tableHost
-    ? (seats ? 'Send this link to anyone who should join. Start a new game above to play again; seats go to the devices here then.'
-      : `Send this link to the other players. When they have joined, choose a mode and press Start a new game above. Two players need two devices; four players need two or four.`)
+    ? (seats ? 'Send this link to anyone who should join. Press Start a new game below to play again; seats go to the devices here then.'
+      : `Send this link to the other players. When they have joined, choose a mode below and press Start a new game. Two players need two devices; four players need two or four.`)
     : 'You joined from a link. The host chooses the mode and starts each new game.';
   if (!seats && !practice) {
     banner.textContent = tableHost ? 'Your online table is open' : 'Joining an online table';
@@ -983,7 +1018,7 @@ function onlineUi() {
   }
 }
 $('online-copy').addEventListener('click', async () => {
-  const link = tableLink();
+  const link = tableLink(); if (!link) return;
   try {
     if (navigator.share && window.matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Crokinole', text: 'Join my crokinole table', url: link });
     else { await navigator.clipboard.writeText(link); $('online-copy').textContent = 'Copied'; setTimeout(() => { $('online-copy').textContent = 'Copy link'; }, 1600); }
