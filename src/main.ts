@@ -164,9 +164,12 @@ let live: LiveRound | null = null;
 // The last foul's explanation, kept with the match so a reload, a device
 // joining online, or a round that ended on the foul still shows it.
 let notice = '';
+// Phones and tablets tap; a mouse clicks.
+const tapWord = matchMedia('(pointer: fine)').matches ? 'Click' : 'Tap';
 let restored = false, winnerDismissed = false;
 const canInspectBoard = () => phase === 'pass' || phase === 'round' || (phase === 'won' && winnerDismissed);
-let review: ShotReview | null = null, roundResult: RoundResult | null = null;
+// expired: the shot clock ran out, so the review shows a forfeit, not a shot.
+let review: (ShotReview & { expired?: boolean }) | null = null, roundResult: RoundResult | null = null;
 let shotSeconds = 0, deadline: number | null = null;
 try {
   const saved = Number(localStorage.getItem('crokinole-clock') ?? 0);
@@ -194,7 +197,7 @@ function syncScoringOptions() {
   const ffa = $<HTMLSelectElement>('mode').value === 'ffa';
   for (const option of scoringSelect.options) option.disabled = ffa && option.value !== 'classic';
   if (ffa) scoringSelect.value = 'classic';
-  $('scoring-note').textContent = ffa ? 'Free-for-all uses classic scoring.' : scoringNotes[scoringSelect.value === 'classic' ? 'classic' : scoringSelect.value === 'tournament-race9' ? 'race' : 'tournament'];
+  $('scoring-note').textContent = ffa ? 'Free-for-all always uses House rules: everyone adds their own total, first to 100.' : scoringNotes[scoringSelect.value === 'classic' ? 'classic' : scoringSelect.value === 'tournament-race9' ? 'race' : 'tournament'];
 }
 $('mode').addEventListener('change', syncScoringOptions);
 scoringSelect.addEventListener('change', syncScoringOptions);
@@ -315,7 +318,7 @@ function hud() {
     const played = mode === 'teams' ? used.filter((_, p) => side(p) === i).reduce((a, b) => a + b, 0) : used[i];
     // Between rounds nobody is shooting, so no card is marked as the current turn.
     const current = side(player) === i && !roundResult;
-    return `<button type="button" class="score ${current ? 'active' : ''}" data-score-card="${i}" aria-expanded="${scoreboardExpanded}" aria-label="${label(i)}${yours ? ' (you)' : ''}, ${score} match points${current ? ', current turn' : ''}${onBoard !== null ? `, ${onBoard} on the board this round${pending ? `, would add ${pending}` : ''}` : ''}. ${scoreboardExpanded ? 'Hide' : 'Show'} details" style="--player:${colors[i]}"><span class="score-identity"><span class="dot"></span><span class="name">${label(i)}${yours ? ' · you' : ''}</span></span><span class="match-total"><strong>${score}</strong><small>pts</small>${pending ? `<span class="pending" title="What ${label(i)} would add if the round ended now">+${pending}</span>` : ''}</span>${onBoard !== null ? `<span class="score-live"><span>On board</span><b>${onBoard}</b></span>` : ''}<span class="score-stats"><small><span>Twenties</span><b>${twenties}</b></small><small><span>Played</span><b>${played} / ${discsPerSide(mode, format)}</b></small>${format.games === 3 ? `<small><span>Games won</span><b>${gamesWon[i]}</b></small>` : ''}</span></button>`;
+    return `<button type="button" class="score ${current ? 'active' : ''}" data-score-card="${i}" aria-expanded="${scoreboardExpanded}" aria-label="${label(i)}${yours ? ' (you)' : ''}, ${score} match points${current ? ', current turn' : ''}${onBoard !== null ? `, ${onBoard} this round${pending ? `, would add ${pending}` : ''}` : ''}. ${scoreboardExpanded ? 'Hide' : 'Show'} details" style="--player:${colors[i]}"><span class="score-identity"><span class="dot"></span><span class="name">${label(i)}${yours ? ' · you' : ''}</span></span><span class="match-total"><strong>${score}</strong><small>pts</small>${pending ? `<span class="pending" title="What ${label(i)} would add if the round ended now">+${pending}</span>` : ''}</span>${onBoard !== null ? `<span class="score-live"><span>This round</span><b>${onBoard}</b></span>` : ''}<span class="score-stats"><small><span>Twenties</span><b>${twenties}</b></small><small><span>Played</span><b>${played} / ${discsPerSide(mode, format)}</b></small>${format.games === 3 ? `<small><span>Games won</span><b>${gamesWon[i]}</b></small>` : ''}</span></button>`;
   }).join('');
   const liveTable = $('live-round');
   liveTable.hidden = !showLive || !live;
@@ -374,7 +377,7 @@ function pass(message = '', restoreClock = false, note = '') {
   banner.textContent = practice ? `Practice · ${names[player]}` : `${message ? message + ' · ' : ''}${turn}`;
   hint.textContent = practice ? 'Shoot freely; nothing is scored. Switch side to place a target in the other color.'
     : note ? note
-    : myTurn() ? 'Tap the shooting line to move your disc. Drag elsewhere to look around; flick through your disc to shoot.'
+    : myTurn() ? `${tapWord} the shooting line to move your disc. Drag elsewhere to look around; flick through your disc to shoot.`
     : `Waiting for ${names[player]} to shoot. Drag to look around.`;
   next.hidden = true; scene.highlightDisc(staged.id); hud(); save();
   if (pendingLaunch) { const held = pendingLaunch; pendingLaunch = null; receiveLaunch(held.launch, held.from); }
@@ -544,7 +547,7 @@ function placeAt(clientX: number, clientY: number) {
   if (!discs.some(d => d !== staged && d.state === 'board' && Math.hypot(d.x - x, d.y - y) < 1.3)) {
     staged.x = x; staged.y = y; hud(); save();
     table?.sendPlace({ discId: staged.id, x, y });
-  } else hint.textContent = 'That spot is occupied. Tap a clear spot on your shooting line.';
+  } else hint.textContent = `That spot is occupied. ${tapWord} a clear spot on your shooting line.`;
 }
 const touches = new Map<number, { x: number; y: number }>();
 let pinching = false, pinchDistance = 0;
@@ -783,15 +786,19 @@ function expireShot() {
     discs.push(staged);
   }
   used[player]++;
-  review = beginReview(discs, { valid: true, reason: null, foulIds: [], removalIds: [staged.id], revokedTwenties: 0 });
+  review = { ...beginReview(discs, { valid: true, reason: null, foulIds: [], removalIds: [staged.id], revokedTwenties: 0 }), expired: true };
   deadline = null; phase = 'review'; next.hidden = true;
-  banner.textContent = 'Time expired';
-  hint.textContent = 'Shot forfeited. The unplayed disc moves to the ditch.';
+  reviewMessage();
   hud(); save();
   if (online()) shareMatch();
 }
 function reviewMessage() {
   if (!review) return;
+  if (review.expired) {
+    banner.textContent = 'Time expired';
+    hint.textContent = `${names[player]} ran out of time. The unplayed disc moves to the ditch.`;
+    return;
+  }
   const { verdict, removed } = review;
   // Discs that dropped into the hole on this shot (earlier 20s are already cleared).
   const twenties = verdict.valid ? discs.filter(d => d.state === 'sunk' && !d.holeCleared) : [];
@@ -845,8 +852,8 @@ function awaitTubeDrop(): boolean {
 const canContinue = () => !online() || phase !== 'won' || tableHost;
 function finishReview() {
   if (awaitTubeDrop()) return;
-  const valid = review!.verdict.valid;
-  const foulNote = valid ? '' : `${names[player]}'s foul: ${foulReason(review!.verdict.reason).replace(/^./, c => c.toLowerCase())} ${removalText(review!.verdict, review!.removed, true)}`.trim();
+  const valid = review!.verdict.valid, expired = review!.expired === true;
+  const foulNote = review!.expired ? `${names[player]} ran out of time; the unplayed disc went to the ditch.` : valid ? '' : `${names[player]}'s foul: ${foulReason(review!.verdict.reason).replace(/^./, c => c.toLowerCase())} ${removalText(review!.verdict, review!.removed, true)}`.trim();
   review = null;
   if (used.every(n => n === allowance())) {
     // A 20 from the last shot goes to its tube, as at any other turn.
@@ -862,7 +869,7 @@ function finishReview() {
     hint.textContent = roundResult.sides.map((row, i) => `${label(i)} +${row.awarded}`).join(' · ');
     next.textContent = phase === 'won' ? 'Start a new game' : gameDone ? 'Next game' : 'Next round'; next.setAttribute('aria-label', next.textContent); next.dataset.mode = 'result'; next.hidden = !canContinue(); hud(); save();
     if (phase === 'won') $('inspect-board').focus({ preventScroll: true });
-  } else { player = (player + 1) % count(); pass(valid ? '' : 'After a foul', false, foulNote); }
+  } else { player = (player + 1) % count(); pass(expired ? 'After a timeout' : valid ? '' : 'After a foul', false, foulNote); }
 }
 // The camera icon's figure stands, sits or leans for the current stop; tapping
 // it resets the view. The badge's cheek hovers while standing; seated, it slides toward the disc's end
@@ -924,7 +931,7 @@ function tick(now: number) {
   const boardLabel = phase === 'pass' && myTurn() ? 'Crokinole board. Start behind your disc and flick through it.' : 'Crokinole board. Drag to look around.';
   if (canvas.getAttribute('aria-label') !== boardLabel) canvas.setAttribute('aria-label', boardLabel);
   const seated = isSeated(scene.getTargetLevel(), scene.getSeatView().polar, scene.getSeatView().distance);
-  const guidance = phase !== 'pass' ? '' : !myTurn() ? `${names[player]} is shooting · drag to look` : seated ? 'Tap line to place · drag to look · flick through disc to shoot'
+  const guidance = phase !== 'pass' ? '' : !myTurn() ? `${names[player]} is shooting · drag to look` : seated ? `${tapWord} line to place · drag to look · flick through disc to shoot`
     : 'Standing to look · touch your disc to sit down and shoot';
   if ($('board-guidance').textContent !== guidance) $('board-guidance').textContent = guidance;
   const awaitingShot = phase === 'pass';
@@ -1002,7 +1009,7 @@ function presentLoaded() {
     hint.textContent = online() ? roundResult!.sides.map((row, i) => `${label(i)} +${row.awarded}`).join(' · ') : 'Your table has been restored.';
     next.textContent = phase === 'won' ? 'Start a new game' : isGameOver(roundResult) ? 'Next game' : 'Next round'; next.setAttribute('aria-label', next.textContent); next.dataset.mode = 'result'; next.hidden = !canContinue();
   } else {
-    pass(notice ? 'After a foul' : '', true, notice);
+    pass(!notice ? '' : notice.includes('ran out of time') ? 'After a timeout' : 'After a foul', true, notice);
   }
   winnerPresentation();
 }

@@ -361,3 +361,12 @@ body[data-theme=light] #scoreboard .score-live b{color:#292b26}
   body[data-theme=light] #live-round thead,body[data-theme=light] #live-round h2 small{color:#5c625b}
   body[data-theme=light] #live-round tbody tr{border-color:#d8d5ca}
 }
+/* Tall phones: reserve four lines for the turn message, so a long foul note
+   does not shrink the board and move the disc under the player's thumb. */
+@media(max-width:600px) and (min-height:700px){footer #hint{min-height:calc(11px * 1.35 * 4)}}
+/* Phones: the practice card scrolls inside itself instead of pushing the board
+   off the screen, and its lists leave room for their own scrollbar. */
+@media(max-width:600px){
+  #practice-panel{max-height:36dvh;overflow:auto;overscroll-behavior:contain}
+  #practice-panel dl{padding-right:12px}
+}

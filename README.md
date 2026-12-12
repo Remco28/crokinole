@@ -79,7 +79,7 @@ A 20 is announced when it drops, and a foul's
 reason stays on screen into the next player's turn.
 
 The match score changes only at the end of a round, as at a real board. Online
-tables also show a **live round score**: each card has an "On board" count and
+tables also show a **live round score**: each card has a "This round" count (20s included) and
 a gold "+N" for what that side would add if the round ended now, counted after
 each shot with the end-of-round scoring (`src/game/live-score.ts`). Wide screens
 add the ring-by-ring table for the round so far. Pass-and-play games can turn it
