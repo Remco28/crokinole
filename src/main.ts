@@ -161,6 +161,9 @@ let mode: Mode = 'duel', player = 0, round = 1, id = 0;
 let format: MatchFormat = CLASSIC, game = 1, gamesWon: number[] = [0, 0];
 let discs: Disc[] = [], scores = [0, 0], used = [0, 0], phase: Phase = 'pass';
 let live: LiveRound | null = null;
+// The last foul's explanation, kept with the match so a reload, a device
+// joining online, or a round that ended on the foul still shows it.
+let notice = '';
 let restored = false, winnerDismissed = false;
 const canInspectBoard = () => phase === 'pass' || phase === 'round' || (phase === 'won' && winnerDismissed);
 let review: ShotReview | null = null, roundResult: RoundResult | null = null;
@@ -245,9 +248,11 @@ function viewYaw() {
 }
 const side = (owner: number) => sideOf(mode, owner);
 const label = (i: number) => mode === 'teams' ? [`${names[0]} + ${names[2]}`, `${names[1]} + ${names[3]}`][i] : names[i];
-type MatchSnapshot = SavedMatch & { scoring: string; game: number; gamesWon: number[] };
+// notice: the last foul's explanation. readMatch keeps extra fields as they
+// are, so it is checked to be text where it is read back (loadMatch).
+type MatchSnapshot = SavedMatch & { scoring: string; game: number; gamesWon: number[]; notice?: string };
 function snapshot(): MatchSnapshot {
-  return { scoring: formatKey(format), game, gamesWon, version: 2, mode, player, round, id, discs, scores, used, phase, review, roundResult, winnerDismissed, deadline, paused, remaining: pausedRemaining, stagedId: staged?.id ?? null, hadOpponent, shot: shot ? { touched: [...shot.touched], opponentContact: shot.opponentContact, side: shot.side } : null };
+  return { scoring: formatKey(format), game, gamesWon, version: 2, mode, player, round, id, discs, scores, used, phase, review, roundResult, winnerDismissed, deadline, paused, remaining: pausedRemaining, stagedId: staged?.id ?? null, hadOpponent, shot: shot ? { touched: [...shot.touched], opponentContact: shot.opponentContact, side: shot.side } : null, notice: notice || undefined };
 }
 function save() {
   // Nothing to keep before an online game starts, or once the table is left.
@@ -329,7 +334,7 @@ function hud() {
   summary.hidden = !roundResult;
   if (roundResult) {
     summary.dataset.boardFocus = String(roundBoardFocus);
-    summary.innerHTML = `<div class="summary-heading"><h2>Round ${round} · score breakdown</h2><button class="round-board-toggle" type="button" aria-expanded="${!roundBoardFocus}" aria-label="${roundBoardFocus ? 'Show round scores' : 'Show game board'}">${eyeIcon}</button></div><table><thead><tr><th scope="col">Side</th><th scope="col">20s</th><th scope="col">15s</th><th scope="col">10s</th><th scope="col">5s</th><th scope="col">Total</th><th scope="col">Added</th></tr></thead><tbody>${roundResult.sides.map((row, i) => `<tr><th scope="row">${label(i)}</th><td>${row.twenties}</td><td>${row.fifteens}</td><td>${row.tens}</td><td>${row.fives}</td><td>${row.total}</td><td><strong>+${row.awarded}</strong></td></tr>`).join('')}</tbody></table><p>${roundNote()}</p>`;
+    summary.innerHTML = `<div class="summary-heading"><h2>Round ${round} · score breakdown</h2><button class="round-board-toggle" type="button" aria-expanded="${!roundBoardFocus}" aria-label="${roundBoardFocus ? 'Show round scores' : 'Show game board'}">${eyeIcon}</button></div><table><thead><tr><th scope="col">Side</th><th scope="col">20s</th><th scope="col">15s</th><th scope="col">10s</th><th scope="col">5s</th><th scope="col">Total</th><th scope="col">Added</th></tr></thead><tbody>${roundResult.sides.map((row, i) => `<tr><th scope="row">${label(i)}</th><td>${row.twenties}</td><td>${row.fifteens}</td><td>${row.tens}</td><td>${row.fives}</td><td>${row.total}</td><td><strong>+${row.awarded}</strong></td></tr>`).join('')}</tbody></table>${notice ? `<p>Last shot: ${notice.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`)}</p>` : ''}<p>${roundNote()}</p>`;
   } else summary.dataset.boardFocus = 'false';
   winnerPresentation();
 }
@@ -347,6 +352,7 @@ $('round-summary').addEventListener('click', event => {
   roundBoardFocus = !roundBoardFocus; hud();
 });
 function pass(message = '', restoreClock = false, note = '') {
+  notice = note;
   // Practice has no review pause, so its glide ends when the next flick starts.
   if (!practice) scene.setFocus(null);
   scene.highlightDisc(null);
@@ -849,7 +855,7 @@ function finishReview() {
       const result = completeTournamentRound(discs, mode, scores, round, format, gamesWon);
       roundResult = result; gamesWon = result.gamesWon;
     } else roundResult = completeRound(discs, mode, scores);
-    scores = roundResult.after;
+    scores = roundResult.after; notice = foulNote;
     phase = roundResult.winner !== null ? 'won' : 'round'; winnerDismissed = false;
     const gameDone = isGameOver(roundResult);
     banner.textContent = roundResult.winner !== null ? `${label(roundResult.winner)} wins!` : gameDone ? 'Game complete' : 'Round complete';
@@ -893,9 +899,13 @@ function cameraControls(locked: boolean, seated: boolean) {
     if (seated && shownSeat) { seatBadge.classList.remove('plop'); void seatBadge.offsetWidth; seatBadge.classList.add('plop'); }
     // Standing must clear the plop, or its later, equally specific rule keeps overriding the hover.
     if (!seated) seatBadge.classList.remove('plop');
-    seatBadge.dataset.seat = seat; seatBadge.setAttribute('aria-label', seated ? 'Seated: you may shoot' : 'Standing: sit down to shoot');
+    seatBadge.dataset.seat = seat;
     shownSeat = seat;
   }
+  // Only the player whose turn it is is told they may shoot.
+  const shooting = phase === 'pass' && myTurn();
+  const seatLabel = !shooting ? (seated ? 'Seated' : 'Standing') : seated ? 'Seated: you may shoot' : 'Standing: sit down to shoot';
+  if (seatBadge.getAttribute('aria-label') !== seatLabel) seatBadge.setAttribute('aria-label', seatLabel);
   let reach = 0;
   if (staged && phase === 'pass') {
     const delta = Math.atan2(Math.sin(Math.atan2(staged.x, staged.y) - yaw()), Math.cos(Math.atan2(staged.x, staged.y) - yaw()));
@@ -911,6 +921,8 @@ function tick(now: number) {
   const modeLabel = online() && !seats ? 'Online table' : practice ? (phase === 'pass' ? 'Practice · place and shoot' : 'Practice · shot in motion') : phase === 'pass' ? (myTurn() ? 'Place and shoot' : 'Watching') : phase === 'moving' ? 'Shot in motion' : phase === 'review' ? 'Shot review' : phase === 'won' ? 'Game complete' : 'Round complete';
   if ($('board-mode').textContent !== modeLabel) $('board-mode').textContent = modeLabel;
   canvas.parentElement!.dataset.mode = phase === 'pass' && myTurn() ? 'play' : 'view';
+  const boardLabel = phase === 'pass' && myTurn() ? 'Crokinole board. Start behind your disc and flick through it.' : 'Crokinole board. Drag to look around.';
+  if (canvas.getAttribute('aria-label') !== boardLabel) canvas.setAttribute('aria-label', boardLabel);
   const seated = isSeated(scene.getTargetLevel(), scene.getSeatView().polar, scene.getSeatView().distance);
   const guidance = phase !== 'pass' ? '' : !myTurn() ? `${names[player]} is shooting · drag to look` : seated ? 'Tap line to place · drag to look · flick through disc to shoot'
     : 'Standing to look · touch your disc to sit down and shoot';
@@ -976,6 +988,8 @@ function loadMatch(data: SavedMatch, saved: NonNullable<ReturnType<typeof readFo
   shot = data.shot ? { ...data.shot, touched: new Set(data.shot.touched), sideOf: side } : null;
   $<HTMLSelectElement>('mode').value = mode; scoringSelect.value = formatKey(format); syncScoringOptions();
   roundResult = data.roundResult; review = data.review; winnerDismissed = data.winnerDismissed === true;
+  const kept = (data as SavedMatch & { notice?: unknown }).notice;
+  notice = typeof kept === 'string' ? kept.slice(0, 400) : '';
 }
 // Show a loaded match as it stands, whatever phase it is in.
 function presentLoaded() {
@@ -988,7 +1002,7 @@ function presentLoaded() {
     hint.textContent = online() ? roundResult!.sides.map((row, i) => `${label(i)} +${row.awarded}`).join(' · ') : 'Your table has been restored.';
     next.textContent = phase === 'won' ? 'Start a new game' : isGameOver(roundResult) ? 'Next game' : 'Next round'; next.setAttribute('aria-label', next.textContent); next.dataset.mode = 'result'; next.hidden = !canContinue();
   } else {
-    pass('', true);
+    pass(notice ? 'After a foul' : '', true, notice);
   }
   winnerPresentation();
 }

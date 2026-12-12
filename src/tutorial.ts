@@ -47,7 +47,7 @@ export const STEPS: TutorialStep[] = [
   },
   {
     title: 'Play to the middle',
-    body: 'With no opponent discs to hit, one of your discs must finish touching or inside the inner ring, or drop into the center hole. Otherwise it is a foul.',
+    body: 'With no opponent discs to hit, a disc in your shot (yours, or your partner’s in teams) must finish touching or inside the inner ring, or drop into the center hole. Otherwise it is a foul.',
     art: svg(`${board()}<circle cx="100" cy="60" r="${n(54 * RING.r15 + 3)}" class="t-focus"/>${disc(100, 104, RED, 'opacity=".35"')}${disc(108, 66, RED)}${arrow(100, 104, 108, 66, 9, 9)}`),
   },
   {
@@ -76,9 +76,14 @@ const STORED_KEYS = [TUTORIAL_KEY, 'crokinole-table', 'crokinole-match-spin-v2',
 // for example when a phone dropped the tab) is shown again.
 const UNFINISHED = 'open';
 export function isFreshVisit(storage: Pick<Storage, 'getItem'>): boolean {
-  try { return storage.getItem(TUTORIAL_KEY) === UNFINISHED || STORED_KEYS.every(key => storage.getItem(key) === null); } catch { return false; }
+  try { return (storage.getItem(TUTORIAL_KEY) ?? '').startsWith(UNFINISHED) || STORED_KEYS.every(key => storage.getItem(key) === null); } catch { return false; }
 }
 // A swipe of at least this many pixels, mostly horizontal, turns the page.
+// The card an unfinished first run stopped on ("open:3"), or the first card.
+export function resumeIndex(stored: string | null, length = STEPS.length): number {
+  const n = Number(stored?.startsWith(`${UNFINISHED}:`) ? stored.slice(UNFINISHED.length + 1) : 0);
+  return Number.isInteger(n) && n >= 0 && n < length ? n : 0;
+}
 export function swipeDelta(dx: number, dy: number, threshold = 40): -1 | 0 | 1 {
   if (Math.abs(dx) < threshold || Math.abs(dx) < Math.abs(dy) * 1.2) return 0;
   return dx < 0 ? 1 : -1;
@@ -105,22 +110,29 @@ export function setupTutorial(hooks: { onOpen?: () => void; onClose?: () => void
     $<HTMLButtonElement>('tutorial-next').textContent = last ? 'Start playing' : 'Next';
     $('tutorial-skip').hidden = last;
     dots.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => { b.setAttribute('aria-current', String(i === index)); });
+    // A first run that is cut short (the phone reloads the tab) resumes on this card.
+    try { if (firstRun) localStorage.setItem(TUTORIAL_KEY, `${UNFINISHED}:${index}`); } catch { /* optional */ }
   }
   const go = (delta: number) => { const next = stepBy(index, delta); if (next !== index) { index = next; render(); } };
   // Leaving the tutorial for good is synchronous and idempotent: the dialog's
   // own close event can lag (or never arrive in a throttled tab), so nothing
   // that matters waits for it. It stays wired as a fallback.
-  let active = false;
+  let active = false, firstRun = false;
   function finish() {
     if (!active) return;
-    active = false;
+    active = false; firstRun = false;
     try { localStorage.setItem(TUTORIAL_KEY, '1'); } catch { /* optional */ }
     hooks.onClose?.();
   }
   function open() {
     if (dialog.open) return;
-    try { if (localStorage.getItem(TUTORIAL_KEY) === null) localStorage.setItem(TUTORIAL_KEY, UNFINISHED); } catch { /* optional */ }
-    index = 0; render(); active = true; hooks.onOpen?.(); dialog.showModal(); $('tutorial-next').focus(); }
+    index = 0; firstRun = false;
+    try {
+      const stored = localStorage.getItem(TUTORIAL_KEY);
+      firstRun = stored === null || stored.startsWith(UNFINISHED);
+      index = resumeIndex(stored);
+    } catch { /* optional */ }
+    render(); active = true; hooks.onOpen?.(); dialog.showModal(); $('tutorial-next').focus(); }
   const close = () => { finish(); if (dialog.open) dialog.close(); };
   $('tutorial-skip').addEventListener('click', close);
   $('tutorial-back').addEventListener('click', () => go(-1));

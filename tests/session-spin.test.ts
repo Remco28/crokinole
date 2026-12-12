@@ -36,4 +36,8 @@ describe('spin save version and migration', () => {
     expect(readMatch(JSON.stringify({ ...s, phase: 'review', review }))).toBeNull();
     expect(readMatch(JSON.stringify({ ...s, version: 3 }))).toBeNull();
   });
+  it('passes the last foul note through unchanged (main.ts checks it is text)', () => {
+    const note = "Red's foul: no opponent disc was hit. 1 Red disc went to the ditch.";
+    expect((readMatch(JSON.stringify({ ...snapshot(), notice: note })) as { notice?: unknown }).notice).toBe(note);
+  });
 });

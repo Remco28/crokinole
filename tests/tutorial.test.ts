@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STEPS, TUTORIAL_KEY, isFreshVisit, stepBy, swipeDelta } from '../src/tutorial';
+import { STEPS, TUTORIAL_KEY, isFreshVisit, resumeIndex, stepBy, swipeDelta } from '../src/tutorial';
 
 const storage = (items: Record<string, string>) => ({ getItem: (key: string) => items[key] ?? null });
 
@@ -38,5 +38,15 @@ describe('swipe', () => {
   it('ignores short or mostly vertical movement', () => {
     expect(swipeDelta(-20, 0)).toBe(0);
     expect(swipeDelta(-60, 70)).toBe(0);
+  });
+  it('resumes an unfinished first run on the card it stopped at', () => {
+    expect(isFreshVisit(storage({ [TUTORIAL_KEY]: 'open:3', 'crokinole-table': '{}' }))).toBe(true);
+    expect(resumeIndex('open:3')).toBe(3);
+    expect(resumeIndex('open')).toBe(0);
+    expect(resumeIndex(null)).toBe(0);
+    expect(resumeIndex('1')).toBe(0);
+    expect(resumeIndex('open:99')).toBe(0);
+    expect(resumeIndex('open:-1')).toBe(0);
+    expect(resumeIndex('open:x')).toBe(0);
   });
 });
