@@ -1,0 +1,19 @@
+{
+  "about": "User-approved gameplay tuning on top of the pinned physics. Each edit is an exact line change to a pinned source file. The physics equivalence script and the disc-appearance boundary test apply these edits to the pinned sources before comparing, so any other physics change still fails. To revert a step, restore its 'from' line in the source and remove the entry here.",
+  "edits": [
+    {
+      "path": "src/sim/constants.ts",
+      "date": "2026-12-12",
+      "why": "Frank: discs should glide a little more smoothly; a tiny reduction in surface grip.",
+      "from": "  frictionMu: 0.1175, // halfway back toward original grip; power and bounce unchanged",
+      "to": "  frictionMu: 0.114, // a touch less grip than 0.1175 so discs glide a little farther; power and bounce unchanged"
+    },
+    {
+      "path": "src/sim/constants.ts",
+      "date": "2026-12-12",
+      "why": "Frank: the 20 hole pulls discs in too eagerly; first gradual step down.",
+      "from": "  holeCaptureSpeed: 32, // slightly tighter speed gate now that overlap drives drop-through",
+      "to": "  holeCaptureSpeed: 29, // eased from 32: a disc that would roll ~10 in past center (was ~11.5) still drops"
+    }
+  ]
+}

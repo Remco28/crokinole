@@ -34,7 +34,7 @@ export const PEG_COLLISION_MARGIN = 1.02;
 // Gameplay tunables; see the center-hole guide in README.md.
 export const TUNE = {
   surfaceGravity: 386, // in/s^2; physical 1 g for sliding/axial friction, independent of stylized vertical motion
-  frictionMu: 0.1175, // halfway back toward original grip; power and bounce unchanged
+  frictionMu: 0.114, // a touch less grip than 0.1175 so discs glide a little farther; power and bounce unchanged
   frictionViscous: 0.05,
   spinFrictionRatio: 0.12, // axial Coulomb torque only; strong grounded spin rests in ~1–2s
   restitutionDisc: 0.8,
@@ -47,7 +47,7 @@ export const TUNE = {
   contactFrictionDisc: 0.18, // wood rims: Coulomb bound on tangential impulse
   contactFrictionPeg: 0.28, // rubber posts have more tangential grip
   contactFrictionLip: 0.12, // conservative wood lip contact; no free-flight curl
-  holeCaptureSpeed: 32, // slightly tighter speed gate now that overlap drives drop-through
+  holeCaptureSpeed: 29, // eased from 32: a disc that would roll ~10 in past center (was ~11.5) still drops
   holeWeightShiftSpeed: 72, // grounded crossings can still receive a weaker weight-shift pull
   holeSinkDip: 0.03, // modest engagement threshold for a mostly-submerged disc
   holeDropOverlap: 0.48, // unsupported footprint fraction needed for a dipped disc to tip through

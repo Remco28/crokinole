@@ -6,6 +6,11 @@ import { describe, expect, it } from 'vitest';
 const release = '425b35eb3a73663e55c1210deda8e0d821c0f827';
 const baseline = (path: string) => execFileSync('git', ['show', `${release}:${path}`], { encoding: 'utf8' });
 const source = (path: string) => readFileSync(path, 'utf8');
+// User-approved gameplay tuning: exact line edits layered over the pinned sources.
+const tuning: { path: string; from: string; to: string }[] = JSON.parse(source('docs/physics/gameplay-tuning.json')).edits;
+const tuned = (path: string, text: string) => tuning.filter(e => e.path === path).reduce((t, e) => {
+  expect(t.split(e.from).length - 1, e.from).toBe(1); return t.replace(e.from, e.to);
+}, text);
 function declaration(text: string, name: string) {
   const file = ts.createSourceFile('scene.ts', text, ts.ScriptTarget.ES2020, true);
   let result = '';
@@ -16,11 +21,11 @@ function declaration(text: string, name: string) {
   visit(file); if (!result) throw new Error(`Missing function ${name}`); return result;
 }
 describe('disc designs preserve the accepted preview-8 game', () => {
-  it('keeps every physics, rule, input, audio, board artwork and camera-orbit module byte-exact', () => {
+  it('keeps every physics, rule, input, audio, board artwork and camera-orbit module byte-exact apart from approved tuning', () => {
     const paths = execFileSync('git', ['ls-tree', '-r', '--name-only', release, 'src'], { encoding: 'utf8' }).trim().split('\n')
       .filter(p => !['src/main.ts', 'src/style.css', 'src/render/scene.ts', 'src/game/flick.ts', 'src/render/orbit.ts'].includes(p));
     expect(paths.length).toBe(14);
-    for (const path of paths) expect(source(path), path).toBe(baseline(path));
+    for (const path of paths) expect(source(path), path).toBe(tuned(path, baseline(path)));
   });
   it('changes flick input only by the optional zoom speed scale', () => {
     const current = source('src/game/flick.ts')

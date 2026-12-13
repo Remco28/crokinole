@@ -5,26 +5,26 @@ import { DISC_SPIN_INERTIA } from '../src/sim/spin';
 
 const shot = (): Shot => ({ touched: new Set([1]), opponentContact: false, side: 0, sideOf: n => n });
 describe('small surface grip adjustment', () => {
-  it('eases extra grip slightly without changing speed-dependent drag or bounce', () => {
-    expect(TUNE.frictionMu).toBe(0.1175);
+  it('eases grip a touch without changing speed-dependent drag or bounce', () => {
+    expect(TUNE.frictionMu).toBe(0.114);
     expect(TUNE.frictionViscous).toBe(0.05);
     expect(TUNE.surfaceGravity).toBe(386);
     expect(TUNE.gravityZ).toBe(180);
     expect(TUNE.restitutionDisc).toBe(0.8);
     expect(TUNE.restitutionPeg).toBe(0.62);
   });
-  it('shortens an unobstructed flat glide by a small amount', () => {
+  it('lengthens an unobstructed flat glide by a small amount', () => {
     const d = makeDisc(1, 0, 0, 9); d.vx = 20;
     for (let i = 0; i < 600 && moving(d); i++) step([d], 1 / 120, shot(), false);
-    // Same isolated lane under 0.115 grip traveled about 4.52 inches.
-    expect(d.x).toBeGreaterThan(4.2); expect(d.x).toBeLessThan(4.5);
+    // Same isolated lane under 0.1175 grip traveled about 4.42 inches.
+    expect(d.x).toBeGreaterThan(4.5); expect(d.x).toBeLessThan(4.65);
     expect(d.y).toBe(9); expect(moving(d)).toBe(false);
   });
-  it('glides farther than the previous extra-grip setting but less than the original', () => {
+  it('glides a few percent farther than the previous 0.1175 grip and stays above 0.11', () => {
     const tune = TUNE as { frictionMu: number }, saved = tune.frictionMu;
     const distances: number[] = [];
     try {
-      for (const mu of [0.12, 0.1175, 0.115]) {
+      for (const mu of [0.1175, 0.114, 0.11]) {
         tune.frictionMu = mu;
         const d = makeDisc(1, 0, 0, 9); d.vx = 20;
         for (let i = 0; i < 600 && moving(d); i++) step([d], 1 / 120, shot(), false);
@@ -34,10 +34,9 @@ describe('small surface grip adjustment', () => {
     } finally { tune.frictionMu = saved; }
     expect(distances[1]).toBeGreaterThan(distances[0]);
     expect(distances[1]).toBeLessThan(distances[2]);
-    expect(distances[1] / distances[0]).toBeLessThan(1.03);
+    expect(distances[1] / distances[0]).toBeLessThan(1.05);
   });
 });
-
 describe('shared surface-friction gravity', () => {
   it('drives sliding and axial damping independently of stylized vertical gravity', () => {
     const tune = TUNE as { surfaceGravity: number; gravityZ: number };

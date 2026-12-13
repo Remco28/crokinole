@@ -75,7 +75,12 @@ describe('separate rotational resistance', () => {
     expect(register([...path, { ...last, t: last.t + 200 }]).launch).toBeNull();
   });
   it.each([-0.8, 0.8])('retains signed launch spin through first disc contact at offset %s, with changed rebounds and finite rest', offset => {
-    for (const dt of [1 / 120, 1 / 240]) for (const airborne of [false, true]) {
+    // The exact figures below were recorded at the 0.1175 surface grip. Hold that
+    // grip here so later gameplay tuning (docs/physics/gameplay-tuning.json) does
+    // not hide a change in the spin policy itself.
+    const grip = TUNE as { frictionMu: number }, savedGrip = grip.frictionMu;
+    grip.frictionMu = 0.1175;
+    try { for (const dt of [1 / 120, 1 / 240]) for (const airborne of [false, true]) {
       // Damping-only counterfactual retains the signed-hop policy; the durable
       // profile probe separately compares the real pinned preview7 graph.
       const candidate = firstDiscContact(offset, dt, airborne), baseline = withRatio(1, () => firstDiscContact(offset, dt, airborne));
@@ -92,7 +97,7 @@ describe('separate rotational resistance', () => {
       expect(change).toBeGreaterThan(0.001); expect(change).toBeLessThan(1);
       expect(change).toBeCloseTo(dt === 1 / 120 ? 0.12141247086100941 : 0.1158794578117392, 8);
       expect(candidate.rest.residual).toBeGreaterThan(0.5); expect(candidate.rest.residual).toBeLessThan(2);
-    }
+    } } finally { grip.frictionMu = savedGrip; }
   });
   it('settles full-step signed stationary, finalized launch, disc and peg scenes with zero viscosity', () => {
     const mutable = TUNE as { frictionViscous: number }, original = mutable.frictionViscous;

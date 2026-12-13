@@ -44,6 +44,16 @@ const sha = text => createHash('sha256').update(text).digest('hex');
 const manifestText = readFileSync(resolve(root, 'docs/physics/integrated-approved-slices.json'), 'utf8');
 assert.equal(sha(manifestText), 'f1e9b31d07ff6a2c7466b6c16d9659163a12c4010bd8979b46c1765ca83cd479', 'Approved slice manifest must not drift');
 const manifest = JSON.parse(manifestText);
+// User-approved gameplay tuning (exact line edits) layered over the pinned physics.
+export const TUNING = JSON.parse(readFileSync(resolve(root, 'docs/physics/gameplay-tuning.json'), 'utf8')).edits;
+export function applyTuning(path, text, undo = false) {
+  for (const e of TUNING.filter(e => e.path === path)) {
+    const [a, b] = undo ? [e.to, e.from] : [e.from, e.to];
+    assert.equal(text.split(a).length - 1, 1, `Unique tuning anchor: ${a}`);
+    text = text.replace(a, b);
+  }
+  return text;
+}
 export const PROFILES = ['actual-integrated', 'pinned-baseline', 'cleanup-restored-baseline', 'unrefactored-spin-hop-reference', 'isolated-spin-reference', 'isolated-hop-reference'];
 function apply(text, edits, neutral = false) {
   for (const edit of edits) {
@@ -77,14 +87,15 @@ export function profileSource(path, profile) {
     // Restore real pinned baseline spin/hop helper, preserving the neutral gravity
     // substitution. Never emulate the old contactHop with a copied equation.
     if (path === 'src/sim/spin.ts') return approved(path, ['cleanup']);
-    let text = source(path, null);
+    let text = applyTuning(path, source(path, null), true);
     if (path === 'src/sim/constants.ts') {
       const edits = manifest.slices.spin[path].patches;
       for (const e of edits) { assert.equal(text.split(e.to).length - 1, 1); text = text.replace(e.to, e.from); }
     }
     return text;
   }
-  return approved(path, profile === 'isolated-spin-reference' ? ['spin'] : profile === 'isolated-hop-reference' ? ['hop'] : ['spin', 'hop']);
+  if (profile === 'unrefactored-spin-hop-reference') return applyTuning(path, approved(path, ['spin', 'hop']));
+  return approved(path, profile === 'isolated-spin-reference' ? ['spin'] : ['hop']);
 }
 export function checkSourceNeutrality(policy = 'integrated-physics') {
   assert.ok(['integrated-physics', 'disc-appearance'].includes(policy), `Explicit source policy required: ${policy}`);
@@ -108,7 +119,7 @@ export function checkSourceNeutrality(policy = 'integrated-physics') {
   const files = execFileSync('git', ['ls-tree', '-r', '--name-only', BASELINE, 'src'], { cwd: root, encoding: 'utf8' }).trim().split('\n');
   for (const path of files) {
     if (cosmetic && Object.hasOwn(cosmetic.cosmeticSourceHashes, path)) continue;
-    assert.equal(source(path, null), approved(path, ['cleanup', 'spin', 'hop']), `Unapproved candidate source: ${path}`);
+    assert.equal(source(path, null), applyTuning(path, approved(path, ['cleanup', 'spin', 'hop'])), `Unapproved candidate source: ${path}`);
   }
   return { exactSourceFiles: files.length, sourcePolicy: policy, cosmeticSourceFiles: cosmetic ? Object.keys(cosmetic.cosmeticSourceHashes).length : 0, approvedManifestSha256: sha(manifestText),
     currentSourceHashes: Object.fromEntries(files.map(p => [p, sha(source(p,null))])),

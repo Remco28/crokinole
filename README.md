@@ -50,8 +50,8 @@ Flick strength uses the original power response (speed × 0.8 + 12, capped at
 105), after rejecting stationary gestures. Since 2026-10-08 the speed is converted
 from screen pixels per board inch at the disc (30 px reference, touch screens
 ×1.15), so the same finger or mouse movement gives the same power on any screen,
-view or zoom. Surface friction is set to 0.1175,
-a small easing from 0.120 toward the original 0.115. The speed-dependent drag
+view or zoom. Surface friction is set to 0.114 (eased from 0.1175 on
+2026-12-12 so discs glide about 3% farther). The speed-dependent drag
 remains 0.05; power ceiling and normal collision bounce are unchanged.
 
 The strike preview couples finger-contact geometry, deflection, and axial
@@ -226,7 +226,9 @@ hole size) and `DISC.radius` (disc size). The softer gameplay controls are:
 Only one disc can occupy the 20 hole. A disc that claims it blocks later discs
 from sinking until it exits or the shot is resolved.
 - `TUNE.holeCaptureSpeed`: the maximum speed for that pull and for sinking.
-  Current value: `32 in/s` (a small reduction after overlap-based drop-through).
+  Current value: `29 in/s` (eased from 32 on 2026-12-12 because the hole caught
+  too much: a straight shot that would roll about 10 inches past the center
+  still drops, down from about 11.5).
 - `TUNE.holeWeightShiftSpeed`: the upper speed for a weaker grounded weight-shift
   pull while crossing the opening. Current value: `72 in/s`; this does not by
   itself make a fast disc sink.
@@ -239,8 +241,10 @@ from sinking until it exits or the shot is resolved.
 - `TUNE.frictionMu` and `frictionViscous`: how much speed remains when it
   reaches the hole.
 
-For small difficulty changes, adjust `holeCaptureRadius` first, then
-`holeCaptureSpeed`. Keep the visible dimensions unchanged unless the board's
+For small difficulty changes, adjust `holeCaptureSpeed` first: measurements
+show it sets how hard a shot may arrive and still drop, while
+`holeCaptureRadius` barely changes results. Physics files are pinned by
+tests, so record each tuning step in `docs/physics/gameplay-tuning.json`. Keep the visible dimensions unchanged unless the board's
 physical proportions are being recalibrated. Fast shots should still be able
 to catch the lip and deflect rather than being forced into the hole.
 
